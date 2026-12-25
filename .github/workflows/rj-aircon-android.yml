@@ -21,6 +21,8 @@ jobs:
         run: flutter create --platforms=android --org rj.aircon --project-name rj_aircon .
       - name: Get dependencies
         run: flutter pub get
+      - name: Generate Android launcher icon from original logo
+        run: dart run flutter_launcher_icons
       - name: Analyze
         run: flutter analyze
       - name: Build APK
