@@ -58,9 +58,9 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     return Scaffold(
       body: Stack(
         children: [
-          Positioned.fill(
+          const Positioned.fill(
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -78,24 +78,21 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const SizedBox(height: 12),
                       Container(
-                        width: 156,
-                        height: 112,
+                        width: 230,
+                        height: 155,
+                        padding: const EdgeInsets.all(5),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .85),
-                          borderRadius: BorderRadius.circular(24),
+                          color: Colors.white.withValues(alpha: .9),
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Text(
-                          'RJ\nAIRCON',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 31,
-                            height: .95,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF0878D1),
-                            letterSpacing: 1.2,
+                        child: Image.asset(
+                          'rj_aircon_logo.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Text(
+                            'RJ AIRCON',
+                            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ),
