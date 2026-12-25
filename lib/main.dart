@@ -235,7 +235,7 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
   }
 
   String _dateCode(DateTime d) {
-    const letters = 'ABCDEFGHIJKL';
+    const letters = 'JFMAMJJASOND';
     return '${d.day}/${letters[d.month - 1]}';
   }
 
