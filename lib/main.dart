@@ -210,6 +210,8 @@ class DashboardPage extends StatelessWidget {
             child: InkWell(borderRadius: BorderRadius.circular(19), onTap: () {
               if (item.$2 == 'PCB Repair') {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const PcbRepairPage()));
+              } else if (item.$2 == 'Settings') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const PasswordSettingsPage()));
               } else {
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${item.$2} screen is planned next')));
               }
@@ -223,6 +225,104 @@ class DashboardPage extends StatelessWidget {
       )),
     );
   }
+}
+
+class PasswordSettingsPage extends StatefulWidget {
+  const PasswordSettingsPage({super.key});
+  @override
+  State<PasswordSettingsPage> createState() => _PasswordSettingsPageState();
+}
+
+class _PasswordSettingsPageState extends State<PasswordSettingsPage> {
+  final _current = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _busy = false, _show = false;
+
+  @override
+  void dispose() {
+    _current.dispose();
+    _newPassword.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  void _message(String value) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  Future<void> _changePassword() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.email == null) {
+      _message('Please login again and retry');
+      return;
+    }
+    if (_current.text.isEmpty || _newPassword.text.length < 6) {
+      _message('Enter current password and a new password (at least 6 characters)');
+      return;
+    }
+    if (_newPassword.text != _confirm.text) {
+      _message('New password and confirm password do not match');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final credential = EmailAuthProvider.credential(
+        email: user.email!, password: _current.text,
+      );
+      await user.reauthenticateWithCredential(credential);
+      await user.updatePassword(_newPassword.text);
+      _current.clear();
+      _newPassword.clear();
+      _confirm.clear();
+      _message('Login password changed successfully');
+    } on FirebaseAuthException catch (e) {
+      _message(e.code == 'wrong-password' || e.code == 'invalid-credential'
+          ? 'Current password is incorrect'
+          : (e.message ?? 'Could not change password'));
+    } catch (_) {
+      _message('Could not change password. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _passwordField(String label, TextEditingController controller) =>
+    Padding(padding: const EdgeInsets.only(bottom: 14), child: TextField(
+      controller: controller, obscureText: !_show,
+      decoration: InputDecoration(
+        labelText: label, prefixIcon: const Icon(Icons.lock_outline),
+        suffixIcon: IconButton(
+          onPressed: () => setState(() => _show = !_show),
+          icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
+        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        filled: true, fillColor: Colors.white,
+      ),
+    ));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Login & Security'), backgroundColor: Colors.white),
+    body: ListView(padding: const EdgeInsets.all(18), children: [
+      const Text('Change Login Password',
+        style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      const Text('Use your current password to set a new password for this account.'),
+      const SizedBox(height: 20),
+      _passwordField('Current Password', _current),
+      _passwordField('New Password', _newPassword),
+      _passwordField('Confirm New Password', _confirm),
+      const SizedBox(height: 8),
+      SizedBox(height: 50, child: FilledButton(
+        onPressed: _busy ? null : _changePassword,
+        child: _busy
+          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : const Text('SAVE PASSWORD'),
+      )),
+    ]),
+  );
 }
 
 class RepairRecord {
