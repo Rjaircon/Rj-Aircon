@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "591453407466",
+    "project_id": "rj-aircon-shop-46ec5",
+    "storage_bucket": "rj-aircon-shop-46ec5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:591453407466:android:257b733f55bc2478cb2f93",
+        "android_client_info": {
+          "package_name": "rj.aircon.rj_aircon"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_IOF8s6gsiL_VORUYolT1SUHjqAwVzcQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
