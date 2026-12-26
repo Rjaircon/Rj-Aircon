@@ -23,7 +23,22 @@ class RjAirconApp extends StatelessWidget {
       scaffoldBackgroundColor: const Color(0xFFF4F8FC),
       fontFamily: 'Roboto',
     ),
-    home: const AdminLoginPage(),
+    home: const AuthGate(),
+  );
+}
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<User?>(
+    stream: FirebaseAuth.instance.authStateChanges(),
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      return snapshot.data == null ? const AdminLoginPage() : const DashboardPage();
+    },
   );
 }
 
@@ -309,8 +324,9 @@ class DashboardPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('RJ AIRCON', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
-        actions: [IconButton(tooltip: 'Logout', onPressed: () => Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const AdminLoginPage())), icon: const Icon(Icons.logout_rounded))]),
+        actions: [IconButton(tooltip: 'Logout', onPressed: () async {
+          await FirebaseAuth.instance.signOut();
+        }, icon: const Icon(Icons.logout_rounded))]),
       body: Padding(padding: const EdgeInsets.all(18), child: GridView.builder(
         itemCount: items.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 14, mainAxisSpacing: 14, childAspectRatio: 1.12),
