@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -50,12 +51,11 @@ class AdminLoginPage extends StatefulWidget {
 
 class _AdminLoginPageState extends State<AdminLoginPage> {
   final _email = TextEditingController();
-  final _password = TextEditingController();
   final _phone = TextEditingController();
   final _otp = TextEditingController();
-  bool _hidePassword = true;
   bool _phoneMode = false;
   bool _codeSent = false;
+  bool _emailCodeSent = false;
   bool _busy = false;
   String? _verificationId;
   int? _resendToken;
@@ -64,12 +64,12 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   void initState() {
     super.initState();
     _phone.text = '9177023450';
+    _email.text = 'rjaircon.knr@gmail.com';
   }
 
   @override
   void dispose() {
     _email.dispose();
-    _password.dispose();
     _phone.dispose();
     _otp.dispose();
     super.dispose();
@@ -87,44 +87,47 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     );
   }
 
-  Future<void> _loginEmail() async {
-    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
-      _message('Enter email and password');
-      return;
-    }
+  Future<void> _sendEmailCode() async {
     setState(() => _busy = true);
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _email.text.trim(),
-        password: _password.text,
-      );
-      _openDashboard();
-    } on FirebaseAuthException catch (e) {
-      _message(e.code == 'user-not-found' || e.code == 'wrong-password' ||
-              e.code == 'invalid-credential'
-          ? 'Email or password is incorrect'
-          : (e.message ?? 'Login failed'));
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-south1')
+          .httpsCallable('sendAdminEmailOtp');
+      await callable.call({'email': 'rjaircon.knr@gmail.com'});
+      if (!mounted) return;
+      setState(() => _emailCodeSent = true);
+      _message('6-digit OTP sent to rjaircon.knr@gmail.com');
+    } on FirebaseFunctionsException catch (e) {
+      _message(e.message ?? 'Could not send email OTP');
     } catch (_) {
-      _message('Login failed. Check your internet connection.');
+      _message('Could not send email OTP. Check your internet connection.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _forgotPassword() async {
-    final email = _email.text.trim();
-    if (email.isEmpty) {
-      _message('Enter your registered email first');
+  Future<void> _verifyEmailCode() async {
+    if (_otp.text.trim().length != 6) {
+      _message('Enter the 6-digit OTP');
       return;
     }
     setState(() => _busy = true);
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      _message('Password reset link sent to your email');
-    } on FirebaseAuthException catch (e) {
-      _message(e.message ?? 'Could not send reset email');
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-south1')
+          .httpsCallable('verifyAdminEmailOtp');
+      final result = await callable.call({
+        'email': 'rjaircon.knr@gmail.com',
+        'code': _otp.text.trim(),
+      });
+      final customToken = result.data['customToken'] as String?;
+      if (customToken == null || customToken.isEmpty) {
+        throw Exception('Missing authentication token');
+      }
+      await FirebaseAuth.instance.signInWithCustomToken(customToken);
+      _openDashboard();
+    } on FirebaseFunctionsException catch (e) {
+      _message(e.message ?? 'Email OTP verification failed');
     } catch (_) {
-      _message('Could not send reset email. Check your internet connection.');
+      _message('Email OTP verification failed');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -254,6 +257,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                   onSelectionChanged: _busy ? null : (selection) => setState(() {
                     _phoneMode = selection.first;
                     _codeSent = false;
+                    _emailCodeSent = false;
                     _otp.clear();
                   }),
                 ),
@@ -261,26 +265,24 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 if (!_phoneMode) ...[
                   const Text('Admin Email', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
                   const SizedBox(height: 8),
-                  TextField(controller: _email, keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(hintText: 'Enter admin email', prefixIcon: const Icon(Icons.email_outlined),
+                  TextField(controller: _email, readOnly: true, keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(prefixIcon: const Icon(Icons.email_outlined),
                       filled: true, fillColor: const Color(0xFFF7FAFD),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
-                  const SizedBox(height: 14),
-                  const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
-                  const SizedBox(height: 8),
-                  TextField(controller: _password, obscureText: _hidePassword, onSubmitted: (_) => _loginEmail(),
-                    decoration: InputDecoration(hintText: 'Enter password', prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(onPressed: () => setState(() => _hidePassword = !_hidePassword),
-                        icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility)),
-                      filled: true, fillColor: const Color(0xFFF7FAFD),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
-                  Align(alignment: Alignment.centerRight,
-                    child: TextButton(onPressed: _busy ? null : _forgotPassword, child: const Text('Forgot Password?'))),
+                  if (_emailCodeSent) ...[
+                    const SizedBox(height: 14),
+                    TextField(controller: _otp, keyboardType: TextInputType.number, maxLength: 6,
+                      decoration: InputDecoration(labelText: 'Enter 6-digit Email OTP', prefixIcon: const Icon(Icons.password),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
+                  ],
+                  const SizedBox(height: 12),
                   SizedBox(height: 52, child: FilledButton(
-                    onPressed: _busy ? null : _loginEmail,
+                    onPressed: _busy ? null : (_emailCodeSent ? _verifyEmailCode : _sendEmailCode),
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0878D1), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
                     child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Text('LOGIN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 1)))),
+                      : Text(_emailCodeSent ? 'VERIFY EMAIL OTP' : 'SEND EMAIL OTP', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: .5)))),
+                  if (_emailCodeSent) Align(alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: _busy ? null : () { setState(() { _emailCodeSent = false; _otp.clear(); }); _sendEmailCode(); }, child: const Text('Resend OTP'))),
                 ] else ...[
                   const Text('Mobile Number', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
                   const SizedBox(height: 8),
