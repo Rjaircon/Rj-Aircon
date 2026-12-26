@@ -89,7 +89,7 @@ exports.verifyAdminEmailOtp = onCall(
       const data = snap.data();
       if (data.expiresAt.toMillis() < Date.now()) {
         tx.delete(ref);
-        throw new HttpsError("deadline-exceeded", "OTP expired. Request a new one.");
+        return "expired";
       }
       if ((data.attempts || 0) >= 5) {
         tx.delete(ref);
@@ -105,6 +105,7 @@ exports.verifyAdminEmailOtp = onCall(
       return "verified";
     });
 
+    if (token === "expired") throw new HttpsError("deadline-exceeded", "OTP expired. Request a new one.");
     if (token === "locked") throw new HttpsError("permission-denied", "Too many incorrect attempts. Request a new OTP.");
     if (token === "incorrect") throw new HttpsError("permission-denied", "Incorrect OTP.");
     if (token !== "verified") throw new HttpsError("internal", "OTP verification failed.");
