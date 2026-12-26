@@ -93,19 +93,21 @@ exports.verifyAdminEmailOtp = onCall(
       }
       if ((data.attempts || 0) >= 5) {
         tx.delete(ref);
-        throw new HttpsError("permission-denied", "Too many incorrect attempts. Request a new OTP.");
+        return "locked";
       }
       const expected = Buffer.from(data.codeHash, "hex");
       const actual = Buffer.from(otpHash(code), "hex");
       if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
         tx.update(ref, { attempts: (data.attempts || 0) + 1 });
-        throw new HttpsError("permission-denied", "Incorrect OTP.");
+        return "incorrect";
       }
       tx.delete(ref);
-      return true;
+      return "verified";
     });
 
-    if (!token) throw new HttpsError("internal", "OTP verification failed.");
+    if (token === "locked") throw new HttpsError("permission-denied", "Too many incorrect attempts. Request a new OTP.");
+    if (token === "incorrect") throw new HttpsError("permission-denied", "Incorrect OTP.");
+    if (token !== "verified") throw new HttpsError("internal", "OTP verification failed.");
     const user = await getAuth().getUserByEmail(ADMIN_EMAIL).catch(async (error) => {
       if (error.code === "auth/user-not-found") return getAuth().createUser({ email: ADMIN_EMAIL, emailVerified: true });
       throw error;
