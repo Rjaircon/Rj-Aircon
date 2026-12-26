@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:app_links/app_links.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -55,7 +56,8 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   final _otp = TextEditingController();
   bool _phoneMode = false;
   bool _codeSent = false;
-  bool _emailCodeSent = false;
+  bool _emailLinkSent = false;
+  StreamSubscription<Uri>? _emailLinkSubscription;
   bool _busy = false;
   String? _verificationId;
   int? _resendToken;
@@ -65,6 +67,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     super.initState();
     _phone.text = '9177023450';
     _email.text = 'rjaircon.knr@gmail.com';
+    unawaited(_listenForEmailLinks());
   }
 
   @override
@@ -72,6 +75,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     _email.dispose();
     _phone.dispose();
     _otp.dispose();
+    _emailLinkSubscription?.cancel();
     super.dispose();
   }
 
@@ -87,47 +91,59 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     );
   }
 
-  Future<void> _sendEmailCode() async {
+  Future<void> _listenForEmailLinks() async {
+    final appLinks = AppLinks();
+    try {
+      final initialLink = await appLinks.getInitialLink();
+      if (initialLink != null) await _completeEmailLink(initialLink.toString());
+    } catch (_) {
+      // Continue listening for links received while the app is open.
+    }
+    _emailLinkSubscription = appLinks.uriLinkStream.listen(
+      (uri) => _completeEmailLink(uri.toString()),
+      onError: (_) => _message('Could not open the email sign-in link.'),
+    );
+  }
+
+  Future<void> _completeEmailLink(String link) async {
+    if (!FirebaseAuth.instance.isSignInWithEmailLink(link) || _busy) return;
     setState(() => _busy = true);
     try {
-      final callable = FirebaseFunctions.instanceFor(region: 'asia-south1')
-          .httpsCallable('sendAdminEmailOtp');
-      await callable.call({'email': 'rjaircon.knr@gmail.com'});
-      if (!mounted) return;
-      setState(() => _emailCodeSent = true);
-      _message('6-digit OTP sent to rjaircon.knr@gmail.com');
-    } on FirebaseFunctionsException catch (e) {
-      _message(e.message ?? 'Could not send email OTP');
+      await FirebaseAuth.instance.signInWithEmailLink(
+        email: 'rjaircon.knr@gmail.com',
+        emailLink: link,
+      );
+      _openDashboard();
+    } on FirebaseAuthException catch (e) {
+      _message(e.message ?? 'Email sign-in link is invalid or expired. Request a new link.');
     } catch (_) {
-      _message('Could not send email OTP. Check your internet connection.');
+      _message('Could not complete email sign-in. Request a new link.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _verifyEmailCode() async {
-    if (_otp.text.trim().length != 6) {
-      _message('Enter the 6-digit OTP');
-      return;
-    }
+  Future<void> _sendEmailLink() async {
     setState(() => _busy = true);
     try {
-      final callable = FirebaseFunctions.instanceFor(region: 'asia-south1')
-          .httpsCallable('verifyAdminEmailOtp');
-      final result = await callable.call({
-        'email': 'rjaircon.knr@gmail.com',
-        'code': _otp.text.trim(),
-      });
-      final customToken = result.data['customToken'] as String?;
-      if (customToken == null || customToken.isEmpty) {
-        throw Exception('Missing authentication token');
-      }
-      await FirebaseAuth.instance.signInWithCustomToken(customToken);
-      _openDashboard();
-    } on FirebaseFunctionsException catch (e) {
-      _message(e.message ?? 'Email OTP verification failed');
+      final settings = ActionCodeSettings(
+        url: 'https://rj-aircon-shop-46ec5.firebaseapp.com/finishSignIn',
+        handleCodeInApp: true,
+        androidPackageName: 'rj.aircon.rj_aircon',
+        androidInstallApp: true,
+        androidMinimumVersion: '1',
+      );
+      await FirebaseAuth.instance.sendSignInLinkToEmail(
+        email: 'rjaircon.knr@gmail.com',
+        actionCodeSettings: settings,
+      );
+      if (!mounted) return;
+      setState(() => _emailLinkSent = true);
+      _message('Sign-in link sent to rjaircon.knr@gmail.com. Open that email and tap the link.');
+    } on FirebaseAuthException catch (e) {
+      _message(e.message ?? 'Could not send email sign-in link');
     } catch (_) {
-      _message('Email OTP verification failed');
+      _message('Could not send email sign-in link. Check your internet connection.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -257,7 +273,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                   onSelectionChanged: _busy ? null : (selection) => setState(() {
                     _phoneMode = selection.first;
                     _codeSent = false;
-                    _emailCodeSent = false;
+                    _emailLinkSent = false;
                     _otp.clear();
                   }),
                 ),
@@ -269,20 +285,18 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                     decoration: InputDecoration(prefixIcon: const Icon(Icons.email_outlined),
                       filled: true, fillColor: const Color(0xFFF7FAFD),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
-                  if (_emailCodeSent) ...[
+                  if (_emailLinkSent) ...[
                     const SizedBox(height: 14),
-                    TextField(controller: _otp, keyboardType: TextInputType.number, maxLength: 6,
-                      decoration: InputDecoration(labelText: 'Enter 6-digit Email OTP', prefixIcon: const Icon(Icons.password),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
+                    const Padding(padding: EdgeInsets.only(top: 12), child: Text('Open the email sent to rjaircon.knr@gmail.com and tap the sign-in link to log in.', textAlign: TextAlign.center)),
                   ],
                   const SizedBox(height: 12),
                   SizedBox(height: 52, child: FilledButton(
-                    onPressed: _busy ? null : (_emailCodeSent ? _verifyEmailCode : _sendEmailCode),
+                    onPressed: _busy ? null : _sendEmailLink,
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0878D1), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
                     child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : Text(_emailCodeSent ? 'VERIFY EMAIL OTP' : 'SEND EMAIL OTP', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: .5)))),
-                  if (_emailCodeSent) Align(alignment: Alignment.centerRight,
-                    child: TextButton(onPressed: _busy ? null : () { setState(() { _emailCodeSent = false; _otp.clear(); }); _sendEmailCode(); }, child: const Text('Resend OTP'))),
+                      : const Text('SEND EMAIL SIGN-IN LINK', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: .5)))),
+                  if (_emailLinkSent) Align(alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: _busy ? null : _sendEmailLink, child: const Text('Resend Email Link'))),
                 ] else ...[
                   const Text('Mobile Number', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
                   const SizedBox(height: 8),

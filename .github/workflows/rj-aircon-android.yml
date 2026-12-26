@@ -48,6 +48,26 @@ jobs:
               app_gradle.write_text(a)
           PY
           test -f android/app/google-services.json
+      - name: Configure Firebase email sign-in app links
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          marker = "</activity>"
+          intent = '''            <intent-filter android:autoVerify="true">
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="https" android:host="rj-aircon-shop-46ec5.firebaseapp.com" />
+                      </intent-filter>
+          '''
+          if "rj-aircon-shop-46ec5.firebaseapp.com" not in s:
+              if marker not in s:
+                  raise SystemExit("MainActivity activity closing tag not found")
+              s = s.replace(marker, intent + "        " + marker, 1)
+              p.write_text(s)
+          PY
       - name: Get dependencies
         run: flutter pub get
       - name: Generate Android launcher icon from original logo
