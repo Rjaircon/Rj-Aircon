@@ -61,6 +61,12 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   int? _resendToken;
 
   @override
+  void initState() {
+    super.initState();
+    _phone.text = '9177023450';
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -278,8 +284,8 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 ] else ...[
                   const Text('Mobile Number', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
                   const SizedBox(height: 8),
-                  TextField(controller: _phone, keyboardType: TextInputType.phone,
-                    decoration: InputDecoration(hintText: '10-digit mobile number', prefixIcon: const Icon(Icons.phone_android),
+                  TextField(controller: _phone, readOnly: true, keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(hintText: '+91 9177023450', prefixIcon: const Icon(Icons.phone_android),
                       filled: true, fillColor: const Color(0xFFF7FAFD),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
                   if (_codeSent) ...[
