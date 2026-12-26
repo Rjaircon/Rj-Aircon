@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -33,25 +34,155 @@ class AdminLoginPage extends StatefulWidget {
 }
 
 class _AdminLoginPageState extends State<AdminLoginPage> {
+  final _email = TextEditingController();
   final _password = TextEditingController();
+  final _phone = TextEditingController();
+  final _otp = TextEditingController();
   bool _hidePassword = true;
+  bool _phoneMode = false;
+  bool _codeSent = false;
+  bool _busy = false;
+  String? _verificationId;
+  int? _resendToken;
 
   @override
   void dispose() {
+    _email.dispose();
     _password.dispose();
+    _phone.dispose();
+    _otp.dispose();
     super.dispose();
   }
 
-  void _login() {
-    if (_password.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter your password')),
-      );
-      return;
-    }
+  void _message(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _openDashboard() {
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const DashboardPage()),
     );
+  }
+
+  Future<void> _loginEmail() async {
+    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+      _message('Enter email and password');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _email.text.trim(),
+        password: _password.text,
+      );
+      _openDashboard();
+    } on FirebaseAuthException catch (e) {
+      _message(e.code == 'user-not-found' || e.code == 'wrong-password' ||
+              e.code == 'invalid-credential'
+          ? 'Email or password is incorrect'
+          : (e.message ?? 'Login failed'));
+    } catch (_) {
+      _message('Login failed. Check your internet connection.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    final email = _email.text.trim();
+    if (email.isEmpty) {
+      _message('Enter your registered email first');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      _message('Password reset link sent to your email');
+    } on FirebaseAuthException catch (e) {
+      _message(e.message ?? 'Could not send reset email');
+    } catch (_) {
+      _message('Could not send reset email. Check your internet connection.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _formattedPhone() {
+    var value = _phone.text.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (value.startsWith('+')) return value;
+    if (value.length == 10) return '+91$value';
+    if (value.startsWith('91') && value.length == 12) return '+$value';
+    return value;
+  }
+
+  Future<void> _sendPhoneCode() async {
+    final phone = _formattedPhone();
+    if (!RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)) {
+      _message('Enter a valid mobile number with country code');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: phone,
+        forceResendingToken: _resendToken,
+        verificationCompleted: (PhoneAuthCredential credential) async {
+          try {
+            await FirebaseAuth.instance.signInWithCredential(credential);
+            _openDashboard();
+          } on FirebaseAuthException catch (e) {
+            _message(e.message ?? 'Phone verification failed');
+          }
+        },
+        verificationFailed: (FirebaseAuthException e) {
+          _message(e.message ?? 'Could not send OTP');
+        },
+        codeSent: (String verificationId, int? resendToken) {
+          if (!mounted) return;
+          setState(() {
+            _verificationId = verificationId;
+            _resendToken = resendToken;
+            _codeSent = true;
+          });
+          _message('OTP sent to $phone');
+        },
+        codeAutoRetrievalTimeout: (String verificationId) {
+          _verificationId = verificationId;
+        },
+      );
+    } on FirebaseAuthException catch (e) {
+      _message(e.message ?? 'Could not send OTP');
+    } catch (_) {
+      _message('Could not send OTP. Check your internet connection.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyPhoneCode() async {
+    if (_verificationId == null || _otp.text.trim().length != 6) {
+      _message('Enter the 6-digit OTP');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final credential = PhoneAuthProvider.credential(
+        verificationId: _verificationId!,
+        smsCode: _otp.text.trim(),
+      );
+      await FirebaseAuth.instance.signInWithCredential(credential);
+      _openDashboard();
+    } on FirebaseAuthException catch (e) {
+      _message(e.code == 'invalid-verification-code'
+          ? 'Incorrect OTP. Try again.'
+          : (e.message ?? 'OTP verification failed'));
+    } catch (_) {
+      _message('OTP verification failed');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -89,26 +220,68 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
               ]),
             ),
             const SizedBox(height: 18),
-            Container(padding: const EdgeInsets.fromLTRB(22, 25, 22, 22),
+            Container(padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
                 boxShadow: const [BoxShadow(color: Color(0x180B4B80), blurRadius: 24, offset: Offset(0, 10))]),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
-                const SizedBox(height: 9),
-                TextField(controller: _password, obscureText: _hidePassword, onSubmitted: (_) => _login(),
-                  decoration: InputDecoration(
-                    hintText: 'Enter password', prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(onPressed: () => setState(() => _hidePassword = !_hidePassword),
-                      icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility)),
-                    filled: true, fillColor: const Color(0xFFF7FAFD),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFFDCE6EF))),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFFDCE6EF))),
-                  )),
-                const SizedBox(height: 20),
-                SizedBox(height: 52, child: FilledButton(onPressed: _login,
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0878D1), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
-                  child: const Text('LOGIN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 1)))),
-                Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () {}, child: const Text('Forgot Password?'))),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Email')),
+                    ButtonSegment(value: true, label: Text('Mobile OTP')),
+                  ],
+                  selected: {_phoneMode},
+                  onSelectionChanged: _busy ? null : (selection) => setState(() {
+                    _phoneMode = selection.first;
+                    _codeSent = false;
+                    _otp.clear();
+                  }),
+                ),
+                const SizedBox(height: 18),
+                if (!_phoneMode) ...[
+                  const Text('Admin Email', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
+                  const SizedBox(height: 8),
+                  TextField(controller: _email, keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(hintText: 'Enter admin email', prefixIcon: const Icon(Icons.email_outlined),
+                      filled: true, fillColor: const Color(0xFFF7FAFD),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
+                  const SizedBox(height: 14),
+                  const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
+                  const SizedBox(height: 8),
+                  TextField(controller: _password, obscureText: _hidePassword, onSubmitted: (_) => _loginEmail(),
+                    decoration: InputDecoration(hintText: 'Enter password', prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                        icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility)),
+                      filled: true, fillColor: const Color(0xFFF7FAFD),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
+                  Align(alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: _busy ? null : _forgotPassword, child: const Text('Forgot Password?'))),
+                  SizedBox(height: 52, child: FilledButton(
+                    onPressed: _busy ? null : _loginEmail,
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0878D1), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                    child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('LOGIN', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 1)))),
+                ] else ...[
+                  const Text('Mobile Number', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF25384A))),
+                  const SizedBox(height: 8),
+                  TextField(controller: _phone, keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(hintText: '10-digit mobile number', prefixIcon: const Icon(Icons.phone_android),
+                      filled: true, fillColor: const Color(0xFFF7FAFD),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
+                  if (_codeSent) ...[
+                    const SizedBox(height: 14),
+                    TextField(controller: _otp, keyboardType: TextInputType.number, maxLength: 6,
+                      decoration: InputDecoration(labelText: 'Enter OTP', prefixIcon: const Icon(Icons.password),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)))),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(height: 52, child: FilledButton(
+                    onPressed: _busy ? null : (_codeSent ? _verifyPhoneCode : _sendPhoneCode),
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0878D1), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                    child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : Text(_codeSent ? 'VERIFY OTP' : 'SEND OTP', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 1)))),
+                  if (_codeSent) Align(alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: _busy ? null : _sendPhoneCode, child: const Text('Resend OTP'))),
+                ],
               ]),
             ),
             const SizedBox(height: 25),
