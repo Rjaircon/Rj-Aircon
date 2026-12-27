@@ -807,35 +807,64 @@ class PcbRepairFormPage extends StatefulWidget {
 }
 class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
   final _serial=TextEditingController(),_dateCode=TextEditingController(),_name=TextEditingController(),
-    _phone=TextEditingController(),_board=TextEditingController(),_company=TextEditingController(),
+    _phone=TextEditingController(),_receivedDate=TextEditingController(),_board=TextEditingController(),_company=TextEditingController(),
     _problem=TextEditingController(),_error=TextEditingController(),_remarks=TextEditingController(),
     _total=TextEditingController(),_paid=TextEditingController(),_historyInput=TextEditingController();
   final _history=<String>[],_editing=<String>{};
   final _backup=<String,String>{};
   String _status='Pending';
   String _deliveryDate='';
-  bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;\n  bool _messageEditing=false,_includeCharges=true,_includePaid=true,_includeDue=true;\n  final _messageController=TextEditingController();
+  bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;
+  bool _messageEditing=false,_includeCharges=true,_includePaid=true,_includeDue=true;\n  final _messageController=TextEditingController();
   bool get _new=>widget.record==null;
   Map<String,TextEditingController> get _fields=>{'Serial Number':_serial,'Code Date':_dateCode,
-    'Customer Name':_name,'Mobile Number':_phone,'Company':_company,'Problem':_problem,
+    'Customer Name':_name,'Mobile Number':_phone,'Received Date':_receivedDate,'Company':_company,'Problem':_problem,
     'Board Name':_board,'Error Code':_error,'Remarks':_remarks,'Total':_total,'Paid':_paid};
   double _amount(TextEditingController c)=>double.tryParse(c.text.trim())??0;
   double get _due=>(_amount(_total)-_amount(_paid)).clamp(0,double.infinity).toDouble();
   @override void initState(){super.initState();final r=widget.record;
     _serial.text=r?.serial??widget.newSerial;_dateCode.text=r?.dateCode??widget.newDateCode;
     _deliveryDate=r?.deliveryDate??'';
-    _name.text=r?.name??'';_phone.text=r?.phone??'';_board.text=r?.boardType??'';
+    _name.text=r?.name??'';_phone.text=r?.phone??'';_receivedDate.text=r?.date??'${DateTime.now().day.toString().padLeft(2,'0')}/${DateTime.now().month.toString().padLeft(2,'0')}/${DateTime.now().year}';_board.text=r?.boardType??'';
     _company.text=r?.company??'';_problem.text=r?.problem??'';_error.text=r?.errorCode??'';
     _remarks.text=r?.remarks??'';_total.text=(r?.total??0)==0?'':r!.total.toStringAsFixed(0);
     _paid.text=(r?.paid??0)==0?'':r!.paid.toStringAsFixed(0);_status=r?.status??'Pending';
     _history.addAll(r?.history??const []);
   }
   @override void dispose(){for(final c in _fields.values){c.dispose();}_historyInput.dispose();_messageController.dispose();super.dispose();}
+  Future<void> _updateDateCode() async {
+    final p=_receivedDate.text.trim().split(RegExp(r'[/.-]'));
+    if(p.length!=3)return;
+    final day=int.tryParse(p[0]),month=int.tryParse(p[1]);
+    if(day==null||month==null||month<1||month>12)return;
+    final prefs=await SharedPreferences.getInstance();
+    final codes=prefs.getStringList('rj_aircon_month_codes')??['J','F','M','A','M','JN','JL','AG','S','O','N','D'];
+    if(mounted)setState(()=>_dateCode.text='\${day}/\${codes[month-1]}');
+  }
+  Future<void> _persistCurrent() async {
+    if(_new)return;
+    final p=await SharedPreferences.getInstance(); const key='rj_aircon_pcb_records';
+    final raw=p.getString(key); if(raw==null)return;
+    final rows=(jsonDecode(raw) as List).map((e)=>Map<String,dynamic>.from(e)).toList();
+    final i=rows.indexWhere((e)=>e['id']==widget.record!.id); if(i<0)return;
+    final now=DateTime.now();
+    if(_status=='Delivered'&&_deliveryDate.isEmpty)_deliveryDate='\${now.day.toString().padLeft(2,'0')}/\${now.month.toString().padLeft(2,'0')}/\${now.year}';
+    rows[i]={
+      'id':widget.record!.id,'serial':_serial.text.trim(),'dateCode':_dateCode.text.trim(),
+      'date':_receivedDate.text.trim(),'deliveryDate':_deliveryDate,'name':_name.text.trim(),
+      'phone':_phone.text.trim(),'boardType':_board.text.trim(),'company':_company.text.trim(),
+      'problem':_problem.text.trim(),'errorCode':_error.text.trim(),'remarks':_remarks.text.trim(),
+      'status':_status,'total':_amount(_total),'paid':_amount(_paid),'history':_history,
+    };
+    await p.setString(key,jsonEncode(rows));
+  }
   void _startEdit(String key){setState((){_backup[key]=_fields[key]?.text??_status;_editing.add(key);});}
   void _cancelEdit(String key){setState((){if(_fields[key]!=null){_fields[key]!.text=_backup[key]??'';}
     if(key=='Status')_status=_backup[key]??'Pending';_editing.remove(key);_backup.remove(key);});}
   Future<void> _saveLine(String key) async {
+    if(key=='Received Date') await _updateDateCode();
     setState(() { _editing.remove(key); _backup.remove(key); });
+    await _persistCurrent();
     if (key == 'Status' && _status == 'Delivered' && _deliveryDate.isEmpty) {
       final now = DateTime.now();
       _deliveryDate = '${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}';
@@ -898,6 +927,21 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
         ]),
       ]));
   }
+  Widget _historyInlineRow(int index,String value) {
+    final c=TextEditingController(text:value);
+    return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),child:Row(children:[
+      Expanded(child:Text(value)),
+      IconButton(tooltip:'Edit',onPressed:()async{
+        final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(title:const Text('Edit Payment History'),
+          content:TextField(controller:c,decoration:const InputDecoration(border:OutlineInputBorder())),
+          actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Cancel')),
+            FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Save'))]));
+        if(ok==true){setState(()=>_history[index]=c.text.trim());await _persistCurrent();}
+        c.dispose();
+      },icon:const Icon(Icons.edit,color:Color(0xFF0878D1))),
+      IconButton(tooltip:'Delete',onPressed:()async{setState(()=>_history.removeAt(index));await _persistCurrent();},icon:const Icon(Icons.delete_outline,color:Colors.red)),
+    ]));
+  }
   Widget _section(String title,IconData icon,List<Widget> rows)=>Container(margin:const EdgeInsets.only(bottom:12),
     clipBehavior:Clip.antiAlias,decoration:BoxDecoration(color:Colors.white,border:Border.all(color:const Color(0xFF8DB5D6)),
       borderRadius:BorderRadius.circular(10)),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -948,7 +992,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     }
     Navigator.pop(context,RepairRecord(id:old?.id??now.microsecondsSinceEpoch.toString(),
       serial:_serial.text.trim(),dateCode:_dateCode.text.trim(),
-      date:old?.date??'${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}',
+      date:_receivedDate.text.trim(),
       name:_name.text.trim(),phone:_phone.text.trim(),boardType:_board.text.trim(),company:_company.text.trim(),
       problem:_problem.text.trim(),errorCode:_error.text.trim(),remarks:_remarks.text.trim(),status:_status,
       total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history),deliveryDate:_deliveryDate));
@@ -975,9 +1019,9 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
           items:const ['Pending','In Progress','Completed','Delivered']
             .map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),onChanged:(v)=>setState(()=>_status=v??'Pending'))),
       ]:[
-        _detailLine('Serial Number'),_detailLine('Code Date'),_detailLine('Customer Name'),_detailLine('Mobile Number',numeric:true),
+        _detailLine('Serial Number'),_detailLine('Code Date'),_detailLine('Customer Name'),_detailLine('Mobile Number',numeric:true),_detailLine('Received Date'),
         _detailLine('Company'),_detailLine('Problem'),_detailLine('Board Name'),_detailLine('Error Code'),
-        _detailLine('Received Date',shown:widget.record!.date),_detailLine('Delivery Date',shown:_deliveryDate.isEmpty?'—':_deliveryDate),
+        _detailLine('Received Date'),_detailLine('Delivery Date',shown:_deliveryDate.isEmpty?'—':_deliveryDate),
         _detailLine('Status',shown:_status),
       ]),
       _section('Payment Details',Icons.currency_rupee,_new?[
@@ -997,16 +1041,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
           Expanded(child:TextField(controller:_historyInput,decoration:const InputDecoration(labelText:'Date — Amount',isDense:true))),
           IconButton(onPressed:(){if(_historyInput.text.trim().isNotEmpty)setState((){_history.add(_historyInput.text.trim());_historyInput.clear();});},
             icon:const Icon(Icons.add_circle,color:Color(0xFF0878D1)))])),
-        ..._history.asMap().entries.map((e)=>ListTile(dense:true,title:Text(e.value),
-          trailing:PopupMenuButton<String>(onSelected:(v)async{
-            if(v=='delete')setState(()=>_history.removeAt(e.key));
-            if(v=='edit'){final c=TextEditingController(text:e.value);
-              final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Edit payment history'),
-                content:TextField(controller:c),actions:[
-                  TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-                  FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save'))]));
-              if(ok==true)setState(()=>_history[e.key]=c.text.trim());c.dispose();}
-          },itemBuilder:(_)=>const [PopupMenuItem(value:'edit',child:Text('Edit')),PopupMenuItem(value:'delete',child:Text('Delete'))]))),
+        ..._history.asMap().entries.map((e)=>_historyInlineRow(e.key,e.value)),
       ]),
       _section('Remarks',Icons.edit_note,[_new?_newField('Remarks',_remarks):_detailLine('Remarks')]),
       if(!_new)...[
