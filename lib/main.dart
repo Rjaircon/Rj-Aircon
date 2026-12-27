@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -517,161 +518,165 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
 }
 
 class PcbRepairFormPage extends StatefulWidget {
-  const PcbRepairFormPage({super.key, this.record, required this.newSerial, required this.newDateCode});
+  const PcbRepairFormPage({super.key,this.record,required this.newSerial,required this.newDateCode});
   final RepairRecord? record;
-  final String newSerial, newDateCode;
-  @override
-  State<PcbRepairFormPage> createState() => _PcbRepairFormPageState();
+  final String newSerial,newDateCode;
+  @override State<PcbRepairFormPage> createState()=>_PcbRepairFormPageState();
 }
-
 class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
-  final _serial = TextEditingController(), _dateCode = TextEditingController(),
-    _name = TextEditingController(), _phone = TextEditingController(),
-    _board = TextEditingController(), _company = TextEditingController(),
-    _problem = TextEditingController(), _error = TextEditingController(),
-    _remarks = TextEditingController(), _total = TextEditingController(),
-    _paid = TextEditingController(), _historyNote = TextEditingController();
-  String _status = 'Pending';
-  final List<String> _history = [];
-  bool _companyInMessage = false, _problemInMessage = false, _remarksInMessage = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final r = widget.record;
-    _serial.text = r?.serial ?? widget.newSerial;
-    _dateCode.text = r?.dateCode ?? widget.newDateCode;
-    _name.text = r?.name ?? '';
-    _phone.text = r?.phone ?? '';
-    _board.text = r?.boardType ?? '';
-    _company.text = r?.company ?? '';
-    _problem.text = r?.problem ?? '';
-    _error.text = r?.errorCode ?? '';
-    _remarks.text = r?.remarks ?? '';
-    _total.text = r == null || r.total == 0 ? '' : r.total.toStringAsFixed(0);
-    _paid.text = r == null || r.paid == 0 ? '' : r.paid.toStringAsFixed(0);
-    _status = r?.status ?? 'Pending';
-    _history.addAll(r?.history ?? const []);
+  final _serial=TextEditingController(),_dateCode=TextEditingController(),_name=TextEditingController(),
+    _phone=TextEditingController(),_board=TextEditingController(),_company=TextEditingController(),
+    _problem=TextEditingController(),_error=TextEditingController(),_remarks=TextEditingController(),
+    _total=TextEditingController(),_paid=TextEditingController(),_historyInput=TextEditingController();
+  final _history=<String>[],_editing=<String>{};
+  final _backup=<String,String>{};
+  String _status='Pending';
+  bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;
+  bool get _new=>widget.record==null;
+  Map<String,TextEditingController> get _fields=>{'Serial Number':_serial,'Code Date':_dateCode,
+    'Customer Name':_name,'Mobile Number':_phone,'Company':_company,'Problem':_problem,
+    'Board Name':_board,'Error Code':_error,'Remarks':_remarks,'Total':_total,'Paid':_paid};
+  double _amount(TextEditingController c)=>double.tryParse(c.text.trim())??0;
+  double get _due=>(_amount(_total)-_amount(_paid)).clamp(0,double.infinity).toDouble();
+  @override void initState(){super.initState();final r=widget.record;
+    _serial.text=r?.serial??widget.newSerial;_dateCode.text=r?.dateCode??widget.newDateCode;
+    _name.text=r?.name??'';_phone.text=r?.phone??'';_board.text=r?.boardType??'';
+    _company.text=r?.company??'';_problem.text=r?.problem??'';_error.text=r?.errorCode??'';
+    _remarks.text=r?.remarks??'';_total.text=(r?.total??0)==0?'':r!.total.toStringAsFixed(0);
+    _paid.text=(r?.paid??0)==0?'':r!.paid.toStringAsFixed(0);_status=r?.status??'Pending';
+    _history.addAll(r?.history??const []);
   }
-
-  @override
-  void dispose() {
-    for (final c in [_serial, _dateCode, _name, _phone, _board, _company, _problem, _error, _remarks, _total, _paid, _historyNote]) {
-      c.dispose();
-    }
-    super.dispose();
+  @override void dispose(){for(final c in _fields.values){c.dispose();}_historyInput.dispose();super.dispose();}
+  void _startEdit(String key){setState((){_backup[key]=_fields[key]?.text??_status;_editing.add(key);});}
+  void _cancelEdit(String key){setState((){if(_fields[key]!=null){_fields[key]!.text=_backup[key]??'';}
+    if(key=='Status')_status=_backup[key]??'Pending';_editing.remove(key);_backup.remove(key);});}
+  void _saveLine(String key){setState((){_editing.remove(key);_backup.remove(key);});}
+  Future<void> _deleteLine(String key)async{
+    final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('Delete $key?'),
+      content:const Text('Clear this detail?'),actions:[
+        TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Delete'))]));
+    if(yes==true)setState((){if(key=='Status'){_status='Pending';}else{_fields[key]?.clear();}});
   }
-
-  double _number(TextEditingController c) => double.tryParse(c.text.trim()) ?? 0;
-  double get _due => (_number(_total) - _number(_paid)).clamp(0, double.infinity).toDouble();
-
-  Widget _field(String label, TextEditingController c, {bool number = false, int lines = 1, String? hint}) =>
-    Padding(padding: const EdgeInsets.only(bottom: 13), child: TextField(
-      controller: c, keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-      maxLines: lines, decoration: InputDecoration(labelText: label, hintText: hint, filled: true,
-        fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
-      onChanged: (_) { if (c == _total || c == _paid) setState(() {}); },
-    ));
-
-  Widget _check(String label, bool value, ValueChanged<bool> change) => CheckboxListTile(
-    value: value, onChanged: (v) => setState(() => change(v ?? false)),
-    dense: true, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
-    title: Text(label, style: const TextStyle(fontSize: 13)),
-  );
-
-  void _save() {
-    if (_name.text.trim().isEmpty || _phone.text.trim().isEmpty || _board.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter customer name, phone and board type')));
-      return;
-    }
-    final now = DateTime.now();
-    final old = widget.record;
-    final record = RepairRecord(
-      id: old?.id ?? now.microsecondsSinceEpoch.toString(),
-      serial: _serial.text.trim(), dateCode: _dateCode.text.trim(),
-      date: old?.date ?? '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}',
-      name: _name.text.trim(), phone: _phone.text.trim(), boardType: _board.text.trim(),
-      company: _company.text.trim(), problem: _problem.text.trim(), errorCode: _error.text.trim(),
-      remarks: _remarks.text.trim(), status: _status, total: _number(_total), paid: _number(_paid),
-      history: List<String>.from(_history),
-    );
-    Navigator.pop(context, record);
+  Widget _detailLine(String key,{String? shown,bool numeric=false}){
+    final c=_fields[key],editing=_editing.contains(key);
+    return Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
+      decoration:const BoxDecoration(color:Colors.white,border:Border(bottom:BorderSide(color:Color(0xFFD7E1EA)))),
+      child:Column(children:[
+        Row(children:[
+          Expanded(flex:4,child:Text(key,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14))),
+          const Text(':  '),
+          Expanded(flex:6,child:editing&&c!=null?TextField(controller:c,
+            keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,
+            decoration:const InputDecoration(isDense:true,contentPadding:EdgeInsets.all(8),border:OutlineInputBorder()),
+            onChanged:(_){if(numeric)setState((){});})
+            :Text(shown??c?.text??'—',style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14))),
+          if(!_new&&!editing)PopupMenuButton<String>(padding:EdgeInsets.zero,
+            icon:const Icon(Icons.more_vert,color:Color(0xFF0878D1)),
+            onSelected:(v){if(v=='edit')_startEdit(key);if(v=='delete')_deleteLine(key);},
+            itemBuilder:(_)=>const [PopupMenuItem(value:'edit',child:Text('Edit')),PopupMenuItem(value:'delete',child:Text('Delete'))]),
+        ]),
+        if(editing)Row(mainAxisAlignment:MainAxisAlignment.end,children:[
+          FilledButton.tonalIcon(onPressed:()=>_saveLine(key),icon:const Icon(Icons.check,size:17),label:const Text('Save')),
+          const SizedBox(width:6),OutlinedButton.icon(onPressed:()=>_cancelEdit(key),icon:const Icon(Icons.close,size:17),label:const Text('Cancel')),
+        ]),
+      ]));
   }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.record == null ? 'New PCB Repair' : 'PCB Repair Details'),
-      backgroundColor: Colors.white, actions: [
-        IconButton(tooltip: 'Save', onPressed: _save, icon: const Icon(Icons.save_outlined)),
+  Widget _section(String title,IconData icon,List<Widget> rows)=>Container(margin:const EdgeInsets.only(bottom:12),
+    clipBehavior:Clip.antiAlias,decoration:BoxDecoration(color:Colors.white,border:Border.all(color:const Color(0xFF8DB5D6)),
+      borderRadius:BorderRadius.circular(10)),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Container(color:const Color(0xFF0878D1),padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+          child:Row(children:[Icon(icon,color:Colors.white),const SizedBox(width:8),
+            Text(title,style:const TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold))]),),...rows]));
+  Widget _newField(String label,TextEditingController c,{bool numeric=false})=>Padding(padding:const EdgeInsets.all(8),
+    child:TextField(controller:c,keyboardType:numeric?TextInputType.number:TextInputType.text,
+      decoration:InputDecoration(labelText:label,isDense:true,border:const OutlineInputBorder())));
+  String _messageText(){
+    final b=StringBuffer('Dear Customer,\n\nYour PCB repair update:\nSerial Number: \${_serial.text}\n');
+    if(_companyMsg&&_company.text.isNotEmpty)b.writeln('Company: \${_company.text}');
+    if(_problemMsg&&_problem.text.isNotEmpty)b.writeln('Problem: \${_problem.text}');
+    b.writeln('Status: $_status');
+    if(_amount(_total)>0)b.writeln('Repair charges: ₹\${_amount(_total).toStringAsFixed(0)}');
+    if(_amount(_paid)>0)b.writeln('Paid: ₹\${_amount(_paid).toStringAsFixed(0)}');
+    if(_due>0)b.writeln('Due: ₹\${_due.toStringAsFixed(0)}');
+    if(_remarksMsg&&_remarks.text.isNotEmpty)b.writeln('Remarks: \${_remarks.text}');
+    b.writeln('\nPAVANASUTHA AC PCB SERVICE CENTRE');return b.toString();
+  }
+  Future<void> _previewMessage()async{
+    final msg=_messageText();
+    await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Message Preview'),
+      content:SingleChildScrollView(child:SelectableText(msg)),actions:[
+        TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Close')),
+        FilledButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:msg));Navigator.pop(c);
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Message copied')));},
+          icon:const Icon(Icons.copy),label:const Text('Copy'))]));
+  }
+  void _saveRecord(){
+    if(_name.text.trim().isEmpty||_phone.text.trim().isEmpty||_board.text.trim().isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter customer name, phone and board name')));return;}
+    final now=DateTime.now(),old=widget.record;
+    Navigator.pop(context,RepairRecord(id:old?.id??now.microsecondsSinceEpoch.toString(),
+      serial:_serial.text.trim(),dateCode:_dateCode.text.trim(),
+      date:old?.date??'\${now.day.toString().padLeft(2,'0')}/\${now.month.toString().padLeft(2,'0')}/\${now.year}',
+      name:_name.text.trim(),phone:_phone.text.trim(),boardType:_board.text.trim(),company:_company.text.trim(),
+      problem:_problem.text.trim(),errorCode:_error.text.trim(),remarks:_remarks.text.trim(),status:_status,
+      total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history)));
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(_new?'New PCB Repair':'PCB Repair Details'),
+      backgroundColor:const Color(0xFF0878D1),foregroundColor:Colors.white,
+      actions:[if(!_new)IconButton(tooltip:'Message',onPressed:_previewMessage,icon:const Icon(Icons.message_outlined)),
+        IconButton(tooltip:'Save',onPressed:_saveRecord,icon:const Icon(Icons.save_outlined))]),
+    body:ListView(padding:const EdgeInsets.all(10),children:[
+      _section('Board Details',Icons.person,_new?[
+        _newField('Serial Number',_serial),_newField('Code Date',_dateCode),_newField('Customer Name',_name),
+        _newField('Mobile Number',_phone,numeric:true),_newField('Company',_company),_newField('Problem',_problem),
+        _newField('Board Name',_board),_newField('Error Code',_error),_newField('Remarks',_remarks),
+        Padding(padding:const EdgeInsets.all(8),child:DropdownButtonFormField<String>(value:_status,
+          decoration:const InputDecoration(labelText:'Status',border:OutlineInputBorder()),
+          items:const ['Pending','Completed','Delivered','In Progress','Customer Decline Completed']
+            .map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),onChanged:(v)=>setState(()=>_status=v??'Pending'))),
+      ]:[
+        _detailLine('Serial Number'),_detailLine('Code Date'),_detailLine('Customer Name'),_detailLine('Mobile Number',numeric:true),
+        _detailLine('Company'),_detailLine('Problem'),_detailLine('Board Name'),_detailLine('Error Code'),
+        _detailLine('Received Date',shown:widget.record!.date),_detailLine('Delivery Date',shown:'—'),
+        _detailLine('Status',shown:_status),
       ]),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      _section('Repair Details', [
-        Row(children: [
-          Expanded(child: _field('Serial Number', _serial)),
-          const SizedBox(width: 10),
-          Expanded(child: _field('Date Code', _dateCode)),
-        ]),
-        _field('Customer Name', _name),
-        _field('Mobile Number', _phone, number: true),
-        _field('Board Type / Name', _board),
-        _field('Company (optional)', _company),
-        _check('Include Company in WhatsApp message', _companyInMessage, (v) => _companyInMessage = v),
-        _field('Problem (optional)', _problem, lines: 2),
-        _check('Include Problem in WhatsApp message', _problemInMessage, (v) => _problemInMessage = v),
-        _field('Error Code (optional)', _error),
-        _field('Remarks (optional)', _remarks, lines: 2),
-        _check('Include Remarks in WhatsApp message', _remarksInMessage, (v) => _remarksInMessage = v),
-        DropdownButtonFormField<String>(
-          value: _status, decoration: InputDecoration(labelText: 'Status', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
-          items: const ['Pending', 'In Progress', 'Complete', 'Customer Decline Completed', 'Delivered']
-            .map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-          onChanged: (v) => setState(() => _status = v ?? 'Pending'),
-        ),
+      _section('Payment Details',Icons.currency_rupee,_new?[
+        _newField('Total Amount',_total,numeric:true),_newField('Paid Amount',_paid,numeric:true),
+        Padding(padding:const EdgeInsets.all(9),child:Text('Due: ₹\${_due.toStringAsFixed(0)}')),
+      ]:[
+        _detailLine('Total',shown:'₹\${_amount(_total).toStringAsFixed(0)}',numeric:true),
+        _detailLine('Paid',shown:'₹\${_amount(_paid).toStringAsFixed(0)}',numeric:true),
+        Container(color:const Color(0xFFEAF4FF),padding:const EdgeInsets.all(10),
+          child:Row(mainAxisAlignment:MainAxisAlignment.spaceAround,children:[
+            Text('Total\n₹\${_amount(_total).toStringAsFixed(0)}',textAlign:TextAlign.center),
+            Text('Paid\n₹\${_amount(_paid).toStringAsFixed(0)}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.green)),
+            Text('Due\n₹\${_due.toStringAsFixed(0)}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.red))])),
       ]),
-      const SizedBox(height: 14),
-      _section('Payment Details', [
-        Row(children: [
-          Expanded(child: _field('Total Amount', _total, number: true)),
-          const SizedBox(width: 10),
-          Expanded(child: _field('Paid Amount', _paid, number: true)),
-        ]),
-        Container(width: double.infinity, padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: const Color(0xFFEAF4FF), borderRadius: BorderRadius.circular(12)),
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Text('Due Amount', style: TextStyle(fontWeight: FontWeight.w700)),
-            Text('₹${_due.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFB45309), fontSize: 18)),
-          ]),
-        ),
+      _section('Payment History',Icons.history,[
+        Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+          Expanded(child:TextField(controller:_historyInput,decoration:const InputDecoration(labelText:'Date — Amount',isDense:true))),
+          IconButton(onPressed:(){if(_historyInput.text.trim().isNotEmpty)setState((){_history.add(_historyInput.text.trim());_historyInput.clear();});},
+            icon:const Icon(Icons.add_circle,color:Color(0xFF0878D1)))])),
+        ..._history.asMap().entries.map((e)=>ListTile(dense:true,title:Text(e.value),
+          trailing:PopupMenuButton<String>(onSelected:(v)async{
+            if(v=='delete')setState(()=>_history.removeAt(e.key));
+            if(v=='edit'){final c=TextEditingController(text:e.value);
+              final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Edit payment history'),
+                content:TextField(controller:c),actions:[
+                  TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+                  FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save'))]));
+              if(ok==true)setState(()=>_history[e.key]=c.text.trim());c.dispose();}
+          },itemBuilder:(_)=>const [PopupMenuItem(value:'edit',child:Text('Edit')),PopupMenuItem(value:'delete',child:Text('Delete'))]))),
       ]),
-      const SizedBox(height: 14),
-      _section('Payment History', [
-        Row(children: [
-          Expanded(child: TextField(controller: _historyNote, decoration: const InputDecoration(labelText: 'Payment note', hintText: 'e.g. Advance ₹500'))),
-          IconButton(onPressed: () {
-            if (_historyNote.text.trim().isNotEmpty) {
-              setState(() { _history.add(_historyNote.text.trim()); _historyNote.clear(); });
-            }
-          }, icon: const Icon(Icons.add_circle, color: Color(0xFF0878D1), size: 30)),
-        ]),
-        if (_history.isEmpty) const Text('No payment history added', style: TextStyle(color: Colors.blueGrey))
-        else ..._history.asMap().entries.map((e) => ListTile(
-          dense: true, contentPadding: EdgeInsets.zero, title: Text(e.value),
-          trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red),
-            onPressed: () => setState(() => _history.removeAt(e.key))),
-        )),
-      ]),
-      const SizedBox(height: 18),
-      SizedBox(height: 52, child: FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('SAVE RECORD'))),
-      const SizedBox(height: 30),
-    ]),
-  );
-
-  Widget _section(String title, List<Widget> children) => Container(
-    padding: const EdgeInsets.all(15),
-    decoration: BoxDecoration(color: const Color(0xFFEAF3FC), borderRadius: BorderRadius.circular(16)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Color(0xFF174A78))),
-      const SizedBox(height: 14), ...children,
-    ]),
-  );
+      _section('Remarks',Icons.edit_note,[_new?_newField('Remarks',_remarks):_detailLine('Remarks')]),
+      if(!_new)...[
+        CheckboxListTile(value:_companyMsg,onChanged:(v)=>setState(()=>_companyMsg=v??false),title:const Text('Include Company in Message'),dense:true),
+        CheckboxListTile(value:_problemMsg,onChanged:(v)=>setState(()=>_problemMsg=v??false),title:const Text('Include Problem in Message'),dense:true),
+        CheckboxListTile(value:_remarksMsg,onChanged:(v)=>setState(()=>_remarksMsg=v??false),title:const Text('Include Remarks in Message'),dense:true),
+        SizedBox(height:48,child:FilledButton.icon(onPressed:_previewMessage,icon:const Icon(Icons.message),label:const Text('MESSAGE'))),
+      ],
+      SizedBox(height:50,child:FilledButton.icon(onPressed:_saveRecord,icon:const Icon(Icons.save),label:Text(_new?'SAVE RECORD':'SAVE CHANGES'))),
+    ]));
 }
