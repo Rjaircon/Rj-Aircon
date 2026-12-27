@@ -631,7 +631,7 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
     await _saveAll();
   }
 
-  Future<void> _delete(RepairRecord record) async {
+  Future<void> deleteRecord(RepairRecord record) async {
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Delete repair record?'),
       content: Text('Delete ${record.serial} - ${record.name}?'),
