@@ -550,7 +550,27 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
   void _startEdit(String key){setState((){_backup[key]=_fields[key]?.text??_status;_editing.add(key);});}
   void _cancelEdit(String key){setState((){if(_fields[key]!=null){_fields[key]!.text=_backup[key]??'';}
     if(key=='Status')_status=_backup[key]??'Pending';_editing.remove(key);_backup.remove(key);});}
-  void _saveLine(String key){setState((){_editing.remove(key);_backup.remove(key);});}
+  Future<void> _saveLine(String key) async {
+    setState(() { _editing.remove(key); _backup.remove(key); });
+    if (key == 'Status' && widget.record != null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        const storageKey = 'rj_aircon_pcb_records';
+        final raw = prefs.getString(storageKey);
+        if (raw != null) {
+          final rows = (jsonDecode(raw) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+          final index = rows.indexWhere((e) => e['id'] == widget.record!.id);
+          if (index >= 0) {
+            rows[index]['status'] = _status;
+            await prefs.setString(storageKey, jsonEncode(rows));
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Status saved successfully')));
+          }
+        }
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save status. Please try again.')));
+      }
+    }
+  }
   Future<void> _deleteLine(String key)async{
     final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('Delete $key?'),
       content:const Text('Clear this detail?'),actions:[
@@ -566,11 +586,18 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
         Row(children:[
           Expanded(flex:4,child:Text(key,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14))),
           const Text(':  '),
-          Expanded(flex:6,child:editing&&c!=null?TextField(controller:c,
-            keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,
-            decoration:const InputDecoration(isDense:true,contentPadding:EdgeInsets.all(8),border:OutlineInputBorder()),
-            onChanged:(_){if(numeric)setState((){});})
-            :Text(shown??c?.text??'—',style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14))),
+          Expanded(flex:6,child:key == 'Status' && editing
+            ? DropdownButtonFormField<String>(
+                value: _status, isExpanded: true,
+                decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                items: const ['Pending', 'Completed', 'Delivered'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                onChanged: (v) { if (v != null) setState(() => _status = v); },
+              )
+            : editing&&c!=null?TextField(controller:c,
+              keyboardType:numeric?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,
+              decoration:const InputDecoration(isDense:true,contentPadding:EdgeInsets.all(8),border:OutlineInputBorder()),
+              onChanged:(_){if(numeric)setState((){});})
+            :Text(shown??(key == 'Status' ? _status : c?.text)??'—',style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14))),
           if(!_new&&!editing)PopupMenuButton<String>(padding:EdgeInsets.zero,
             icon:const Icon(Icons.more_vert,color:Color(0xFF0878D1)),
             onSelected:(v){if(v=='edit')_startEdit(key);if(v=='delete')_deleteLine(key);},
@@ -634,7 +661,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
         _newField('Board Name',_board),_newField('Error Code',_error),_newField('Remarks',_remarks),
         Padding(padding:const EdgeInsets.all(8),child:DropdownButtonFormField<String>(value:_status,
           decoration:const InputDecoration(labelText:'Status',border:OutlineInputBorder()),
-          items:const ['Pending','Completed','Delivered','In Progress','Customer Decline Completed']
+          items:const ['Pending','Completed','Delivered']
             .map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),onChanged:(v)=>setState(()=>_status=v??'Pending'))),
       ]:[
         _detailLine('Serial Number'),_detailLine('Code Date'),_detailLine('Customer Name'),_detailLine('Mobile Number',numeric:true),
