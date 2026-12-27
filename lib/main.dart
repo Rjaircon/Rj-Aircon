@@ -951,6 +951,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
             Text(title,style:const TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.bold))]),),...rows]));
   Widget _newField(String label,TextEditingController c,{bool numeric=false})=>Padding(padding:const EdgeInsets.all(8),
     child:TextField(controller:c,keyboardType:numeric?TextInputType.number:TextInputType.text,
+      onChanged:label=='Received Date'?(_)=>_updateDateCode():null,
       decoration:InputDecoration(labelText:label,isDense:true,border:const OutlineInputBorder())));
   String _messageText(){
     final b=StringBuffer('Dear ${_name.text.trim().isEmpty?'Customer':_name.text.trim()},\\n\\n');
@@ -984,19 +985,17 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     final ok=await launchUrl(uri,mode:LaunchMode.externalApplication);
     if(!ok&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open WhatsApp')));
   }
-  void _saveRecord(){
+  Future<void> _saveRecord() async {
     if(_name.text.trim().isEmpty||_phone.text.trim().isEmpty||_board.text.trim().isEmpty){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter customer name, phone and board name')));return;}
     final now=DateTime.now(),old=widget.record;
     if (_status == 'Delivered' && _deliveryDate.isEmpty) {
       _deliveryDate = '${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}';
     }
-    Navigator.pop(context,RepairRecord(id:old?.id??now.microsecondsSinceEpoch.toString(),
-      serial:_serial.text.trim(),dateCode:_dateCode.text.trim(),
-      date:_receivedDate.text.trim(),
-      name:_name.text.trim(),phone:_phone.text.trim(),boardType:_board.text.trim(),company:_company.text.trim(),
-      problem:_problem.text.trim(),errorCode:_error.text.trim(),remarks:_remarks.text.trim(),status:_status,
-      total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history),deliveryDate:_deliveryDate));
+    final value=RepairRecord(id:old?.id??now.microsecondsSinceEpoch.toString(),serial:_serial.text.trim(),dateCode:_dateCode.text.trim(),date:_receivedDate.text.trim(),deliveryDate:_deliveryDate,name:_name.text.trim(),phone:_phone.text.trim(),boardType:_board.text.trim(),company:_company.text.trim(),problem:_problem.text.trim(),errorCode:_error.text.trim(),remarks:_remarks.text.trim(),status:_status,total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history));
+    if(_new){Navigator.pop(context,value);return;}
+    await _persistCurrent();
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Changes saved')));
   }
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Text(_new?'New PCB Repair':'PCB Repair Details'),
