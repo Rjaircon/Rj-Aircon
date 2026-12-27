@@ -817,7 +817,8 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
   String _status='Pending';
   String _deliveryDate='';
   bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;
-  bool _messageEditing=false,_includeCharges=true,_includePaid=true,_includeDue=true;\n  final _messageController=TextEditingController();
+  bool _messageEditing=false,_includeCharges=true,_includePaid=true,_includeDue=true;
+  final _messageController=TextEditingController();
   bool get _new=>widget.record==null;
   Map<String,TextEditingController> get _fields=>{'Serial Number':_serial,'Code Date':_dateCode,
     'Customer Name':_name,'Mobile Number':_phone,'Received Date':_receivedDate,'Company':_company,'Problem':_problem,
@@ -841,7 +842,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     if(day==null||month==null||month<1||month>12)return;
     final prefs=await SharedPreferences.getInstance();
     final codes=prefs.getStringList('rj_aircon_month_codes')??['J','F','M','A','M','JN','JL','AG','S','O','N','D'];
-    if(mounted)setState(()=>_dateCode.text='\${day}/\${codes[month-1]}');
+    if(mounted)setState(()=>_dateCode.text='${day}/${codes[month-1]}');
   }
   Future<void> _persistCurrent() async {
     if(_new)return;
@@ -850,7 +851,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     final rows=(jsonDecode(raw) as List).map((e)=>Map<String,dynamic>.from(e)).toList();
     final i=rows.indexWhere((e)=>e['id']==widget.record!.id); if(i<0)return;
     final now=DateTime.now();
-    if(_status=='Delivered'&&_deliveryDate.isEmpty)_deliveryDate='\${now.day.toString().padLeft(2,'0')}/\${now.month.toString().padLeft(2,'0')}/\${now.year}';
+    if(_status=='Delivered'&&_deliveryDate.isEmpty)_deliveryDate='${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}';
     rows[i]={
       'id':widget.record!.id,'serial':_serial.text.trim(),'dateCode':_dateCode.text.trim(),
       'date':_receivedDate.text.trim(),'deliveryDate':_deliveryDate,'name':_name.text.trim(),
