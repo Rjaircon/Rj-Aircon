@@ -252,6 +252,25 @@ class _PasswordSettingsPageState extends State<PasswordSettingsPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
   }
 
+  Future<void> _sendResetEmail() async {
+    final email = FirebaseAuth.instance.currentUser?.email;
+    if (email == null || email.isEmpty) {
+      _message('Please login again and retry');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      _message('Password reset email sent. Check Inbox and Spam.');
+    } on FirebaseAuthException catch (e) {
+      _message(e.message ?? 'Could not send password reset email');
+    } catch (_) {
+      _message('Could not send reset email. Check your internet connection.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _changePassword() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || user.email == null) {
@@ -321,6 +340,12 @@ class _PasswordSettingsPageState extends State<PasswordSettingsPage> {
           ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
           : const Text('SAVE PASSWORD'),
       )),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : _sendResetEmail,
+        icon: const Icon(Icons.email_outlined),
+        label: const Text('SEND PASSWORD RESET EMAIL'),
+      ),
     ]),
   );
 }
