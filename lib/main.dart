@@ -811,6 +811,8 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     _problem=TextEditingController(),_error=TextEditingController(),_remarks=TextEditingController(),
     _total=TextEditingController(),_paid=TextEditingController(),_historyInput=TextEditingController();
   final _history=<String>[],_editing=<String>{};
+  int? _historyEditIndex;
+  final _historyEditController=TextEditingController();
   final _backup=<String,String>{};
   String _status='Pending';
   String _deliveryDate='';
@@ -831,7 +833,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     _paid.text=(r?.paid??0)==0?'':r!.paid.toStringAsFixed(0);_status=r?.status??'Pending';
     _history.addAll(r?.history??const []);
   }
-  @override void dispose(){for(final c in _fields.values){c.dispose();}_historyInput.dispose();_messageController.dispose();super.dispose();}
+  @override void dispose(){for(final c in _fields.values){c.dispose();}_historyInput.dispose();_historyEditController.dispose();_messageController.dispose();super.dispose();}
   Future<void> _updateDateCode() async {
     final p=_receivedDate.text.trim().split(RegExp(r'[/.-]'));
     if(p.length!=3)return;
@@ -928,18 +930,17 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
       ]));
   }
   Widget _historyInlineRow(int index,String value) {
-    final c=TextEditingController(text:value);
-    return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),child:Row(children:[
-      Expanded(child:Text(value)),
-      IconButton(tooltip:'Edit',onPressed:()async{
-        final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(title:const Text('Edit Payment History'),
-          content:TextField(controller:c,decoration:const InputDecoration(border:OutlineInputBorder())),
-          actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Cancel')),
-            FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Save'))]));
-        if(ok==true){setState(()=>_history[index]=c.text.trim());await _persistCurrent();}
-        c.dispose();
-      },icon:const Icon(Icons.edit,color:Color(0xFF0878D1))),
-      IconButton(tooltip:'Delete',onPressed:()async{setState(()=>_history.removeAt(index));await _persistCurrent();},icon:const Icon(Icons.delete_outline,color:Colors.red)),
+    final editing=_historyEditIndex==index;
+    return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),child:Column(children:[
+      Row(children:[
+        Expanded(child:editing?TextField(controller:_historyEditController,decoration:const InputDecoration(isDense:true,border:OutlineInputBorder())):Text(value)),
+        if(!editing)IconButton(tooltip:'Edit',onPressed:(){_historyEditController.text=value;setState(()=>_historyEditIndex=index);},icon:const Icon(Icons.edit,color:Color(0xFF0878D1))),
+        IconButton(tooltip:'Delete',onPressed:()async{setState(()=>_history.removeAt(index));await _persistCurrent();},icon:const Icon(Icons.delete_outline,color:Colors.red)),
+      ]),
+      if(editing)Row(mainAxisAlignment:MainAxisAlignment.end,children:[
+        TextButton(onPressed:()=>setState(()=>_historyEditIndex=null),child:const Text('Cancel')),
+        FilledButton(onPressed:()async{setState((){_history[index]=_historyEditController.text.trim();_historyEditIndex=null;});await _persistCurrent();},child:const Text('Save')),
+      ]),
     ]));
   }
   Widget _section(String title,IconData icon,List<Widget> rows)=>Container(margin:const EdgeInsets.only(bottom:12),
@@ -1004,7 +1005,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
         IconButton(tooltip:'Save',onPressed:_saveRecord,icon:const Icon(Icons.save_outlined))]),
     body:ListView(padding:const EdgeInsets.all(10),children:[
       _section('Board Details',Icons.person,_new?[
-        _newField('Serial Number',_serial),_newField('Code Date',_dateCode),_newField('Customer Name',_name),
+        _newField('Serial Number',_serial),_newField('Code Date',_dateCode),_newField('Received Date',_receivedDate),_newField('Customer Name',_name),
         _newField('Mobile Number',_phone,numeric:true),
         Padding(padding:const EdgeInsets.all(8),child:DropdownButtonFormField<String>(
           value: const ['Blue Star','Lloyd','Voltas','Whirlpool','Onida','Hitachi','Daikin','LG','Samsung'].contains(_company.text) ? _company.text : null,
