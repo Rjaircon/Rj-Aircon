@@ -402,6 +402,7 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
+    _records.clear();
     if (raw != null) {
       try {
         final decoded = jsonDecode(raw) as List;
@@ -439,7 +440,7 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
         newDateCode: _dateCode(DateTime.now()),
       )),
     );
-    if (result == null) return;
+    if (result == null) { await _load(); return; }
     setState(() {
       final index = _records.indexWhere((r) => r.id == result.id);
       if (index < 0) {
