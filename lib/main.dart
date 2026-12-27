@@ -449,11 +449,11 @@ class RepairRecord {
     required this.id, required this.serial, required this.dateCode, required this.date,
     required this.name, required this.phone, required this.boardType, required this.company,
     required this.problem, required this.errorCode, required this.remarks, required this.status,
-    required this.total, required this.paid, required this.history,
+    required this.total, required this.paid, required this.history, required this.deliveryDate, required this.deliveryDate,
   });
 
   final String id;
-  String serial, dateCode, date, name, phone, boardType, company, problem, errorCode, remarks, status;
+  String serial, dateCode, date, deliveryDate, name, phone, boardType, company, problem, errorCode, remarks, status;
   double total, paid;
   List<String> history;
   double get due => (total - paid).clamp(0, double.infinity).toDouble();
@@ -462,12 +462,12 @@ class RepairRecord {
     'id': id, 'serial': serial, 'dateCode': dateCode, 'date': date, 'name': name,
     'phone': phone, 'boardType': boardType, 'company': company, 'problem': problem,
     'errorCode': errorCode, 'remarks': remarks, 'status': status, 'total': total,
-    'paid': paid, 'history': history,
+    'paid': paid, 'history': history, 'deliveryDate': deliveryDate,
   };
 
   factory RepairRecord.fromJson(Map<String, dynamic> j) => RepairRecord(
     id: j['id'] ?? '', serial: j['serial'] ?? '', dateCode: j['dateCode'] ?? '',
-    date: j['date'] ?? '', name: j['name'] ?? '', phone: j['phone'] ?? '',
+    date: j['date'] ?? '', deliveryDate: j['deliveryDate'] ?? '', name: j['name'] ?? '', phone: j['phone'] ?? '',
     boardType: j['boardType'] ?? '', company: j['company'] ?? '', problem: j['problem'] ?? '',
     errorCode: j['errorCode'] ?? '', remarks: j['remarks'] ?? '', status: j['status'] ?? 'Pending',
     total: (j['total'] as num?)?.toDouble() ?? 0, paid: (j['paid'] as num?)?.toDouble() ?? 0,
@@ -627,6 +627,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
   final _history=<String>[],_editing=<String>{};
   final _backup=<String,String>{};
   String _status='Pending';
+  String _deliveryDate='';
   bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;\n  bool _messageEditing=false,_includeCharges=true,_includePaid=true,_includeDue=true;\n  final _messageController=TextEditingController();
   bool get _new=>widget.record==null;
   Map<String,TextEditingController> get _fields=>{'Serial Number':_serial,'Code Date':_dateCode,
@@ -636,6 +637,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
   double get _due=>(_amount(_total)-_amount(_paid)).clamp(0,double.infinity).toDouble();
   @override void initState(){super.initState();final r=widget.record;
     _serial.text=r?.serial??widget.newSerial;_dateCode.text=r?.dateCode??widget.newDateCode;
+    _deliveryDate=r?.deliveryDate??'';
     _name.text=r?.name??'';_phone.text=r?.phone??'';_board.text=r?.boardType??'';
     _company.text=r?.company??'';_problem.text=r?.problem??'';_error.text=r?.errorCode??'';
     _remarks.text=r?.remarks??'';_total.text=(r?.total??0)==0?'':r!.total.toStringAsFixed(0);
@@ -648,6 +650,10 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     if(key=='Status')_status=_backup[key]??'Pending';_editing.remove(key);_backup.remove(key);});}
   Future<void> _saveLine(String key) async {
     setState(() { _editing.remove(key); _backup.remove(key); });
+    if (key == 'Status' && _status == 'Delivered' && _deliveryDate.isEmpty) {
+      final now = DateTime.now();
+      _deliveryDate = '${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}';
+    }
     if (key == 'Status' && widget.record != null) {
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -658,6 +664,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
           final index = rows.indexWhere((e) => e['id'] == widget.record!.id);
           if (index >= 0) {
             rows[index]['status'] = _status;
+            rows[index]['deliveryDate'] = _deliveryDate;
             await prefs.setString(storageKey, jsonEncode(rows));
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Status saved successfully')));
           }
@@ -750,12 +757,15 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     if(_name.text.trim().isEmpty||_phone.text.trim().isEmpty||_board.text.trim().isEmpty){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter customer name, phone and board name')));return;}
     final now=DateTime.now(),old=widget.record;
+    if (_status == 'Delivered' && _deliveryDate.isEmpty) {
+      _deliveryDate = '${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}';
+    }
     Navigator.pop(context,RepairRecord(id:old?.id??now.microsecondsSinceEpoch.toString(),
       serial:_serial.text.trim(),dateCode:_dateCode.text.trim(),
       date:old?.date??'${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}',
       name:_name.text.trim(),phone:_phone.text.trim(),boardType:_board.text.trim(),company:_company.text.trim(),
       problem:_problem.text.trim(),errorCode:_error.text.trim(),remarks:_remarks.text.trim(),status:_status,
-      total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history)));
+      total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history),deliveryDate:_deliveryDate));
   }
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Text(_new?'New PCB Repair':'PCB Repair Details'),
@@ -781,7 +791,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
       ]:[
         _detailLine('Serial Number'),_detailLine('Code Date'),_detailLine('Customer Name'),_detailLine('Mobile Number',numeric:true),
         _detailLine('Company'),_detailLine('Problem'),_detailLine('Board Name'),_detailLine('Error Code'),
-        _detailLine('Received Date',shown:widget.record!.date),_detailLine('Delivery Date',shown:'—'),
+        _detailLine('Received Date',shown:widget.record!.date),_detailLine('Delivery Date',shown:_deliveryDate.isEmpty?'—':_deliveryDate),
         _detailLine('Status',shown:_status),
       ]),
       _section('Payment Details',Icons.currency_rupee,_new?[
