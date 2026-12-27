@@ -449,7 +449,7 @@ class RepairRecord {
     required this.id, required this.serial, required this.dateCode, required this.date,
     required this.name, required this.phone, required this.boardType, required this.company,
     required this.problem, required this.errorCode, required this.remarks, required this.status,
-    required this.total, required this.paid, required this.history, required this.deliveryDate, required this.deliveryDate,
+    required this.total, required this.paid, required this.history, required this.deliveryDate,
   });
 
   final String id;
@@ -484,6 +484,9 @@ class PcbRepairPage extends StatefulWidget {
 class _PcbRepairPageState extends State<PcbRepairPage> {
   final List<RepairRecord> _records = [];
   bool _loading = true;
+  final TextEditingController _searchController = TextEditingController();
+  String _statusFilter = 'All';
+  DateTime? _selectedDate;
   static const _storageKey = 'rj_aircon_pcb_records';
 
   @override
@@ -563,54 +566,156 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('PCB Repair'), backgroundColor: Colors.white),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: () => _openForm(),
-      icon: const Icon(Icons.add), label: const Text('Add New'),
-    ),
-    body: _loading ? const Center(child: CircularProgressIndicator()) :
-      _records.isEmpty
-        ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.memory_outlined, size: 58, color: Color(0xFF8AA6BD)),
-            SizedBox(height: 12), Text('No PCB repair records yet', style: TextStyle(color: Color(0xFF607D8B))),
-            SizedBox(height: 5), Text('Tap Add New to create your first record', style: TextStyle(color: Color(0xFF90A4AE))),
-          ]))
-        : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
-            itemCount: _records.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 9),
-            itemBuilder: (context, i) {
-              final r = _records[i];
-              final complete = r.status == 'Completed' || r.status == 'Delivered';
-              return Card(
-                color: Colors.white, elevation: 1,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-                  onTap: () => _openForm(r),
-                  title: Row(children: [
-                    Text(r.serial, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0755B5))),
-                    const SizedBox(width: 8),
-                    Text(r.dateCode, style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
-                    const Spacer(),
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(color: complete ? const Color(0xFFE4F5EB) : const Color(0xFFFFF3DF), borderRadius: BorderRadius.circular(20)),
-                      child: Text(r.status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: complete ? Colors.green.shade800 : Colors.orange.shade900))),
-                  ]),
-                  subtitle: Padding(padding: const EdgeInsets.only(top: 6), child: Text('${r.name}  •  ${r.boardType}\nDue: ₹${r.due.toStringAsFixed(0)}', maxLines: 2)),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (v) { if (v == 'edit') _openForm(r); if (v == 'delete') _delete(r); },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
-                    ],
-                  ),
+  Widget build(BuildContext context) {
+    final q = _searchController.text.trim().toLowerCase();
+    final filtered = _records.where((r) {
+      final matchesText = q.isEmpty || [r.serial, r.name, r.company, r.problem, r.boardType, r.dateCode]
+          .any((v) => v.toLowerCase().contains(q));
+      final matchesStatus = _statusFilter == 'All' || r.status == _statusFilter;
+      final matchesDate = _selectedDate == null || r.date == '${_selectedDate!.day.toString().padLeft(2,'0')}/${_selectedDate!.month.toString().padLeft(2,'0')}/${_selectedDate!.year}';
+      return matchesText && matchesStatus && matchesDate;
+    }).toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('PCB Repair', style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: const Color(0xFF0866BE), foregroundColor: Colors.white,
+        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: const Color(0xFFFF8A00), foregroundColor: Colors.white,
+        onPressed: () => _openForm(), icon: const Icon(Icons.add),
+        label: const Text('Add New', style: TextStyle(fontWeight: FontWeight.bold)),
+      ),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [Color(0xFFEAF4FF), Color(0xFFF8FBFF)]),
+        ),
+        child: _loading ? const Center(child: CircularProgressIndicator()) :
+          Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search records', prefixIcon: const Icon(Icons.search, size: 28),
+                  filled: true, fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(32)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(32),
+                    borderSide: const BorderSide(color: Color(0xFFB8C5D2))),
                 ),
-              );
-            },
-          ),
-  );
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(children: [
+                Expanded(child: Container(
+                  height: 48, padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(color: Colors.white, border: Border.all(color: const Color(0xFFB8C5D2)),
+                    borderRadius: BorderRadius.circular(8)),
+                  child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+                    isExpanded: true, value: _statusFilter,
+                    items: const ['All','Pending','In Progress','Completed','Delivered']
+                      .map((v) => DropdownMenuItem(value: v, child: Text(v == 'All' ? 'Status' : v))).toList(),
+                    onChanged: (v) => setState(() => _statusFilter = v ?? 'All'),
+                  )),
+                )),
+                const SizedBox(width: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF245A91),
+                    backgroundColor: Colors.white, side: const BorderSide(color: Color(0xFFB8C5D2)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14)),
+                  onPressed: () async {
+                    final picked = await showDatePicker(context: context, initialDate: _selectedDate ?? DateTime.now(),
+                      firstDate: DateTime(2020), lastDate: DateTime(2100));
+                    if (picked != null) setState(() => _selectedDate = picked);
+                    else if (_selectedDate != null) setState(() => _selectedDate = null);
+                  },
+                  icon: const Icon(Icons.calendar_month), label: Text(_selectedDate == null ? 'Date filter' : '${_selectedDate!.day}/${_selectedDate!.month}'),
+                ),
+              ]),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 4, 18, 10),
+              child: Align(alignment: Alignment.centerLeft,
+                child: Text('ACTIVE REPAIRS', style: TextStyle(color: Color(0xFF155A9A),
+                  fontWeight: FontWeight.bold, fontSize: 15))),
+            ),
+            Expanded(child: filtered.isEmpty
+              ? Center(child: Text(_records.isEmpty ? 'No PCB repair records yet' : 'No matching records',
+                  style: const TextStyle(color: Color(0xFF607D8B))))
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 100),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) {
+                    final r = filtered[i];
+                    final done = r.status == 'Completed' || r.status == 'Delivered';
+                    final statusColor = done ? const Color(0xFFE4F5EB) : const Color(0xFFFFF1D8);
+                    final statusText = done ? const Color(0xFF26966E) : const Color(0xFFE99416);
+                    return Material(
+                      color: Colors.white, elevation: 1.5,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18), onTap: () => _openForm(r),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+                          child: Column(children: [
+                            Row(children: [
+                              Text(r.serial, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF159E98))),
+                              const SizedBox(width: 7),
+                              Text(r.dateCode, style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                              const Spacer(),
+                              Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF15152D))),
+                              const Spacer(),
+                              PopupMenuButton<String>(
+                                padding: EdgeInsets.zero, tooltip: 'Change status',
+                                onSelected: (v) async {
+                                  setState(() {
+                                    r.status = v;
+                                    if (v == 'Delivered' && r.deliveryDate.isEmpty) {
+                                      final d = DateTime.now();
+                                      r.deliveryDate = '${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';
+                                    }
+                                  });
+                                  await _saveAll();
+                                },
+                                itemBuilder: (_) => const ['Pending','In Progress','Completed','Delivered']
+                                  .map((v) => PopupMenuItem(value: v, child: Text(v))).toList(),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(color: statusColor, border: Border.all(color: const Color(0xFFFFD78A)),
+                                    borderRadius: BorderRadius.circular(24)),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Text(r.status.toUpperCase(), style: TextStyle(color: statusText, fontWeight: FontWeight.bold, fontSize: 12)),
+                                    const SizedBox(width: 5), const Icon(Icons.keyboard_arrow_down, color: Color(0xFF236B78), size: 20),
+                                  ]),
+                                ),
+                              ),
+                            ]),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              Expanded(flex: 2, child: Text(r.company, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Color(0xFFE99A26), fontSize: 14, fontWeight: FontWeight.w600))),
+                              Expanded(flex: 3, child: Text(r.problem, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Color(0xFF22223A), fontSize: 14, fontWeight: FontWeight.w600))),
+                              const SizedBox(width: 8),
+                              Text('₹${r.due.toStringAsFixed(0)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF15152D))),
+                              const Icon(Icons.keyboard_arrow_down, color: Color(0xFF159E98), size: 21),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                    );
+                  },
+                )),
+          ]),
+      ),
+    );
+  }
 }
 
 class PcbRepairFormPage extends StatefulWidget {
