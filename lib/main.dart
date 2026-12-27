@@ -592,14 +592,14 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     child:TextField(controller:c,keyboardType:numeric?TextInputType.number:TextInputType.text,
       decoration:InputDecoration(labelText:label,isDense:true,border:const OutlineInputBorder())));
   String _messageText(){
-    final b=StringBuffer('Dear Customer,\n\nYour PCB repair update:\nSerial Number: \${_serial.text}\n');
-    if(_companyMsg&&_company.text.isNotEmpty)b.writeln('Company: \${_company.text}');
-    if(_problemMsg&&_problem.text.isNotEmpty)b.writeln('Problem: \${_problem.text}');
+    final b=StringBuffer('Dear Customer,\n\nYour PCB repair update:\nSerial Number: ${_serial.text}\n');
+    if(_companyMsg&&_company.text.isNotEmpty)b.writeln('Company: ${_company.text}');
+    if(_problemMsg&&_problem.text.isNotEmpty)b.writeln('Problem: ${_problem.text}');
     b.writeln('Status: $_status');
-    if(_amount(_total)>0)b.writeln('Repair charges: ₹\${_amount(_total).toStringAsFixed(0)}');
-    if(_amount(_paid)>0)b.writeln('Paid: ₹\${_amount(_paid).toStringAsFixed(0)}');
-    if(_due>0)b.writeln('Due: ₹\${_due.toStringAsFixed(0)}');
-    if(_remarksMsg&&_remarks.text.isNotEmpty)b.writeln('Remarks: \${_remarks.text}');
+    if(_amount(_total)>0)b.writeln('Repair charges: ₹${_amount(_total).toStringAsFixed(0)}');
+    if(_amount(_paid)>0)b.writeln('Paid: ₹${_amount(_paid).toStringAsFixed(0)}');
+    if(_due>0)b.writeln('Due: ₹${_due.toStringAsFixed(0)}');
+    if(_remarksMsg&&_remarks.text.isNotEmpty)b.writeln('Remarks: ${_remarks.text}');
     b.writeln('\nPAVANASUTHA AC PCB SERVICE CENTRE');return b.toString();
   }
   Future<void> _previewMessage()async{
@@ -617,7 +617,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     final now=DateTime.now(),old=widget.record;
     Navigator.pop(context,RepairRecord(id:old?.id??now.microsecondsSinceEpoch.toString(),
       serial:_serial.text.trim(),dateCode:_dateCode.text.trim(),
-      date:old?.date??'\${now.day.toString().padLeft(2,'0')}/\${now.month.toString().padLeft(2,'0')}/\${now.year}',
+      date:old?.date??'${now.day.toString().padLeft(2,'0')}/${now.month.toString().padLeft(2,'0')}/${now.year}',
       name:_name.text.trim(),phone:_phone.text.trim(),boardType:_board.text.trim(),company:_company.text.trim(),
       problem:_problem.text.trim(),errorCode:_error.text.trim(),remarks:_remarks.text.trim(),status:_status,
       total:_amount(_total),paid:_amount(_paid),history:List<String>.from(_history)));
@@ -644,15 +644,15 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
       ]),
       _section('Payment Details',Icons.currency_rupee,_new?[
         _newField('Total Amount',_total,numeric:true),_newField('Paid Amount',_paid,numeric:true),
-        Padding(padding:const EdgeInsets.all(9),child:Text('Due: ₹\${_due.toStringAsFixed(0)}')),
+        Padding(padding:const EdgeInsets.all(9),child:Text('Due: ₹${_due.toStringAsFixed(0)}')),
       ]:[
-        _detailLine('Total',shown:'₹\${_amount(_total).toStringAsFixed(0)}',numeric:true),
-        _detailLine('Paid',shown:'₹\${_amount(_paid).toStringAsFixed(0)}',numeric:true),
+        _detailLine('Total',shown:'₹${_amount(_total).toStringAsFixed(0)}',numeric:true),
+        _detailLine('Paid',shown:'₹${_amount(_paid).toStringAsFixed(0)}',numeric:true),
         Container(color:const Color(0xFFEAF4FF),padding:const EdgeInsets.all(10),
           child:Row(mainAxisAlignment:MainAxisAlignment.spaceAround,children:[
-            Text('Total\n₹\${_amount(_total).toStringAsFixed(0)}',textAlign:TextAlign.center),
-            Text('Paid\n₹\${_amount(_paid).toStringAsFixed(0)}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.green)),
-            Text('Due\n₹\${_due.toStringAsFixed(0)}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.red))])),
+            Text('Total\n₹${_amount(_total).toStringAsFixed(0)}',textAlign:TextAlign.center),
+            Text('Paid\n₹${_amount(_paid).toStringAsFixed(0)}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.green)),
+            Text('Due\n₹${_due.toStringAsFixed(0)}',textAlign:TextAlign.center,style:const TextStyle(color:Colors.red))])),
       ]),
       _section('Payment History',Icons.history,[
         Padding(padding:const EdgeInsets.all(8),child:Row(children:[
