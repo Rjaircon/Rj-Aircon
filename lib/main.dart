@@ -348,7 +348,99 @@ class _PasswordSettingsPageState extends State<PasswordSettingsPage> {
         icon: const Icon(Icons.email_outlined),
         label: const Text('SEND PASSWORD RESET EMAIL'),
       ),
+      const SizedBox(height: 24),
+      const MonthCodeSettings(),
     ]),
+  );
+}
+
+class MonthCodeSettings extends StatefulWidget {
+  const MonthCodeSettings({super.key});
+  @override
+  State<MonthCodeSettings> createState() => _MonthCodeSettingsState();
+}
+
+class _MonthCodeSettingsState extends State<MonthCodeSettings> {
+  static const _defaults = ['J', 'F', 'M', 'A', 'M', 'JN', 'JL', 'AG', 'S', 'O', 'N', 'D'];
+  static const _months = ['January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'];
+  late final List<TextEditingController> _codes;
+  bool _loading = true, _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _codes = List.generate(12, (i) => TextEditingController(text: _defaults[i]));
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('rj_aircon_month_codes');
+    if (saved != null && saved.length == 12) {
+      for (var i = 0; i < 12; i++) _codes[i].text = saved[i];
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  void dispose() {
+    for (final c in _codes) { c.dispose(); }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final values = _codes.map((c) => c.text.trim()).toList();
+    if (values.any((v) => v.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a code for all 12 months')));
+      return;
+    }
+    setState(() => _saving = true);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('rj_aircon_month_codes', values);
+    if (mounted) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Month codes saved')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: Colors.white,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Month Codes (DD/CODE)',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        const Text('Change the code used for each month in the automatic date code.'),
+        if (_loading) const Padding(
+          padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+        else ...[
+          for (var i = 0; i < 12; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: TextField(
+                controller: _codes[i],
+                decoration: InputDecoration(
+                  labelText: _months[i],
+                  hintText: _defaults[i],
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.save),
+            label: Text(_saving ? 'Saving...' : 'Save Month Codes'),
+          ),
+        ],
+      ]),
+    ),
   );
 }
 
@@ -427,18 +519,20 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
     return 'P${maxNumber + 1}';
   }
 
-  String _dateCode(DateTime d) {
-    const codes = ['J', 'F', 'M', 'A', 'M', 'JN', 'JL', 'AG', 'S', 'O', 'N', 'D'];
+  String _dateCode(DateTime d, List<String> codes) {
     return '${d.day}/${codes[d.month - 1]}';
   }
 
   Future<void> _openForm([RepairRecord? record]) async {
+    final prefs = await SharedPreferences.getInstance();
+    final codes = prefs.getStringList('rj_aircon_month_codes') ??
+        ['J', 'F', 'M', 'A', 'M', 'JN', 'JL', 'AG', 'S', 'O', 'N', 'D'];
     final result = await Navigator.push<RepairRecord>(
       context,
       MaterialPageRoute(builder: (_) => PcbRepairFormPage(
         record: record,
         newSerial: _nextSerial(),
-        newDateCode: _dateCode(DateTime.now()),
+        newDateCode: _dateCode(DateTime.now(), codes),
       )),
     );
     if (result == null) { await _load(); return; }
