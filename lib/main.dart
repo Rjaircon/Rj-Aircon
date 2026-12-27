@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -532,7 +533,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
   final _history=<String>[],_editing=<String>{};
   final _backup=<String,String>{};
   String _status='Pending';
-  bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;
+  bool _companyMsg=false,_problemMsg=false,_remarksMsg=false;\n  bool _messageEditing=false,_includeCharges=true,_includePaid=true,_includeDue=true;\n  final _messageController=TextEditingController();
   bool get _new=>widget.record==null;
   Map<String,TextEditingController> get _fields=>{'Serial Number':_serial,'Code Date':_dateCode,
     'Customer Name':_name,'Mobile Number':_phone,'Company':_company,'Problem':_problem,
@@ -547,7 +548,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     _paid.text=(r?.paid??0)==0?'':r!.paid.toStringAsFixed(0);_status=r?.status??'Pending';
     _history.addAll(r?.history??const []);
   }
-  @override void dispose(){for(final c in _fields.values){c.dispose();}_historyInput.dispose();super.dispose();}
+  @override void dispose(){for(final c in _fields.values){c.dispose();}_historyInput.dispose();_messageController.dispose();super.dispose();}
   void _startEdit(String key){setState((){_backup[key]=_fields[key]?.text??_status;_editing.add(key);});}
   void _cancelEdit(String key){setState((){if(_fields[key]!=null){_fields[key]!.text=_backup[key]??'';}
     if(key=='Status')_status=_backup[key]??'Pending';_editing.remove(key);_backup.remove(key);});}
@@ -620,24 +621,36 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     child:TextField(controller:c,keyboardType:numeric?TextInputType.number:TextInputType.text,
       decoration:InputDecoration(labelText:label,isDense:true,border:const OutlineInputBorder())));
   String _messageText(){
-    final b=StringBuffer('Dear Customer,\n\nYour PCB repair update:\nSerial Number: ${_serial.text}\n');
+    final b=StringBuffer('Dear ${_name.text.trim().isEmpty?'Customer':_name.text.trim()},\\n\\n');
+    b.writeln('Your PCB repair update:');
+    b.writeln('Serial Number: ${_serial.text}');
     if(_companyMsg&&_company.text.isNotEmpty)b.writeln('Company: ${_company.text}');
     if(_problemMsg&&_problem.text.isNotEmpty)b.writeln('Problem: ${_problem.text}');
     b.writeln('Status: $_status');
-    if(_amount(_total)>0)b.writeln('Repair charges: ₹${_amount(_total).toStringAsFixed(0)}');
-    if(_amount(_paid)>0)b.writeln('Paid: ₹${_amount(_paid).toStringAsFixed(0)}');
-    if(_due>0)b.writeln('Due: ₹${_due.toStringAsFixed(0)}');
+    if(_includeCharges&&_amount(_total)>0)b.writeln('Repair charges: ₹${_amount(_total).toStringAsFixed(0)}');
+    if(_includePaid&&_amount(_paid)>0)b.writeln('Paid: ₹${_amount(_paid).toStringAsFixed(0)}');
+    if(_includeDue&&_due>0)b.writeln('Due: ₹${_due.toStringAsFixed(0)}');
     if(_remarksMsg&&_remarks.text.isNotEmpty)b.writeln('Remarks: ${_remarks.text}');
-    b.writeln('\nPAVANASUTHA AC PCB SERVICE CENTRE');return b.toString();
+    b.writeln('\\nPAVANASUTHA AC PCB SERVICE CENTRE');
+    return b.toString();
   }
+  String _currentMessage(){ if(_messageController.text.isEmpty)_messageController.text=_messageText(); return _messageController.text; }
   Future<void> _previewMessage()async{
-    final msg=_messageText();
+    final msg=_currentMessage();
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Message Preview'),
       content:SingleChildScrollView(child:SelectableText(msg)),actions:[
         TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Close')),
         FilledButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:msg));Navigator.pop(c);
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Message copied')));},
           icon:const Icon(Icons.copy),label:const Text('Copy'))]));
+  }
+  Future<void> _sendWhatsApp() async {
+    final phone=_phone.text.replaceAll(RegExp(r'[^0-9]'),'');
+    if(phone.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Customer mobile number is missing')));return;}
+    final normalized=phone.length==10?'91$phone':phone;
+    final uri=Uri.parse('https://wa.me/$normalized?text=${Uri.encodeComponent(_currentMessage())}');
+    final ok=await launchUrl(uri,mode:LaunchMode.externalApplication);
+    if(!ok&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open WhatsApp')));
   }
   void _saveRecord(){
     if(_name.text.trim().isEmpty||_phone.text.trim().isEmpty||_board.text.trim().isEmpty){
@@ -700,10 +713,26 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
       ]),
       _section('Remarks',Icons.edit_note,[_new?_newField('Remarks',_remarks):_detailLine('Remarks')]),
       if(!_new)...[
-        CheckboxListTile(value:_companyMsg,onChanged:(v)=>setState(()=>_companyMsg=v??false),title:const Text('Include Company in Message'),dense:true),
-        CheckboxListTile(value:_problemMsg,onChanged:(v)=>setState(()=>_problemMsg=v??false),title:const Text('Include Problem in Message'),dense:true),
-        CheckboxListTile(value:_remarksMsg,onChanged:(v)=>setState(()=>_remarksMsg=v??false),title:const Text('Include Remarks in Message'),dense:true),
-        SizedBox(height:48,child:FilledButton.icon(onPressed:_previewMessage,icon:const Icon(Icons.message),label:const Text('MESSAGE'))),
+        _section('WhatsApp Business Message',Icons.chat,[
+          Padding(padding:const EdgeInsets.fromLTRB(10,8,10,2),child:Row(children:[
+            const Expanded(child:Text('Message Preview',style:TextStyle(fontWeight:FontWeight.bold,fontSize:15))),
+            TextButton.icon(onPressed:()=>setState(()=>_messageEditing=!_messageEditing),
+              icon:Icon(_messageEditing?Icons.check:Icons.edit),label:Text(_messageEditing?'Done':'Edit')),
+          ])),
+          CheckboxListTile(value:_companyMsg,onChanged:(v)=>setState((){_companyMsg=v??false;_messageController.clear();}),title:const Text('Company'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10)),
+          CheckboxListTile(value:_problemMsg,onChanged:(v)=>setState((){_problemMsg=v??false;_messageController.clear();}),title:const Text('Problem'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10)),
+          CheckboxListTile(value:_includeCharges,onChanged:(v)=>setState((){_includeCharges=v??false;_messageController.clear();}),title:const Text('Repair Charges'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10)),
+          CheckboxListTile(value:_includePaid,onChanged:(v)=>setState((){_includePaid=v??false;_messageController.clear();}),title:const Text('Paid'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10)),
+          CheckboxListTile(value:_includeDue,onChanged:(v)=>setState((){_includeDue=v??false;_messageController.clear();}),title:const Text('Due'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10)),
+          CheckboxListTile(value:_remarksMsg,onChanged:(v)=>setState((){_remarksMsg=v??false;_messageController.clear();}),title:const Text('Remarks'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10)),
+          Padding(padding:const EdgeInsets.all(10),child:TextField(controller:_messageController,readOnly:!_messageEditing,
+            maxLines:10,decoration:const InputDecoration(border:OutlineInputBorder(),filled:true,fillColor:Color(0xFFF7FAFD)))),
+          Padding(padding:const EdgeInsets.fromLTRB(10,2,10,10),child:Wrap(spacing:8,runSpacing:8,children:[
+            OutlinedButton.icon(onPressed:_previewMessage,icon:const Icon(Icons.visibility_outlined),label:const Text('Preview')),
+            OutlinedButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:_currentMessage()));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Message copied')));},icon:const Icon(Icons.copy),label:const Text('Copy')),
+            FilledButton.icon(onPressed:_sendWhatsApp,icon:const Icon(Icons.send),label:const Text('Send WhatsApp')),
+          ])),
+        ]),
       ],
       SizedBox(height:50,child:FilledButton.icon(onPressed:_saveRecord,icon:const Icon(Icons.save),label:Text(_new?'SAVE RECORD':'SAVE CHANGES'))),
     ]));
