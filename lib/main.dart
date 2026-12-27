@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,7 +40,7 @@ class AuthGate extends StatelessWidget {
       if (snapshot.connectionState == ConnectionState.waiting) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
-      return snapshot.data == null ? const AdminLoginPage() : const DashboardPage();
+      return snapshot.data == null ? const AdminLoginPage() : const SecureDashboardGate();
     },
   );
 }
@@ -183,6 +184,44 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
       ))),
     ]),
   );
+}
+
+class SecureDashboardGate extends StatefulWidget {
+  const SecureDashboardGate({super.key});
+  @override State<SecureDashboardGate> createState() => _SecureDashboardGateState();
+}
+class _SecureDashboardGateState extends State<SecureDashboardGate> {
+  bool _loading = true, _locked = false;
+  String _pin = '';
+  final _entry = TextEditingController();
+  Timer? _logoutTimer;
+  @override void initState() { super.initState(); _prepare(); }
+  Future<void> _prepare() async {
+    final p = await SharedPreferences.getInstance();
+    final enabled = p.getBool('rj_pin_enabled') ?? false;
+    _pin = p.getString('rj_local_pin') ?? '';
+    final minutes = p.getInt('rj_auto_logout_minutes') ?? 0;
+    _locked = enabled && _pin.isNotEmpty;
+    if (minutes > 0) _logoutTimer = Timer(Duration(minutes: minutes), () async => FirebaseAuth.instance.signOut());
+    if (mounted) setState(() => _loading = false);
+  }
+  @override void dispose() { _logoutTimer?.cancel(); _entry.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) {
+    if (_loading) return const Scaffold(body: Center(child:CircularProgressIndicator()));
+    if (!_locked) return const DashboardPage();
+    return Scaffold(backgroundColor: const Color(0xFFEAF4FF), body: Center(child: Card(
+      margin: const EdgeInsets.all(24), child: Padding(padding: const EdgeInsets.all(22),
+      child: Column(mainAxisSize:MainAxisSize.min, children:[
+        const Text('RJ AIRCON',style:TextStyle(fontSize:23,fontWeight:FontWeight.bold)),
+        const SizedBox(height:12), const Text('Enter App PIN'),
+        TextField(controller:_entry, obscureText:true, keyboardType:TextInputType.number,
+          decoration:const InputDecoration(labelText:'PIN',border:OutlineInputBorder())),
+        const SizedBox(height:14),
+        FilledButton(onPressed:(){if(_entry.text==_pin){setState(()=>_locked=false);}else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Incorrect PIN')));}},
+          child:const Text('UNLOCK')),
+      ]),
+    ))));
+  }
 }
 
 class DashboardPage extends StatelessWidget {
@@ -350,8 +389,50 @@ class _PasswordSettingsPageState extends State<PasswordSettingsPage> {
       ),
       const SizedBox(height: 24),
       const MonthCodeSettings(),
+      const AppSecuritySettings(),
     ]),
   );
+}
+
+class AppSecuritySettings extends StatefulWidget {
+  const AppSecuritySettings({super.key});
+  @override State<AppSecuritySettings> createState() => _AppSecuritySettingsState();
+}
+class _AppSecuritySettingsState extends State<AppSecuritySettings> {
+  bool _pinOn=false, _loading=true;
+  int _minutes=0;
+  @override void initState(){super.initState();_load();}
+  Future<void> _load() async {final p=await SharedPreferences.getInstance();if(mounted)setState((){_pinOn=p.getBool('rj_pin_enabled')??false;_minutes=p.getInt('rj_auto_logout_minutes')??0;_loading=false;});}
+  Future<void> _togglePin(bool value) async {
+    final p=await SharedPreferences.getInstance();
+    if(value){
+      final c=TextEditingController();
+      final pin=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Set App PIN'),content:TextField(controller:c,obscureText:true,keyboardType:TextInputType.number,maxLength:8,decoration:const InputDecoration(labelText:'New PIN')),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text),child:const Text('Save'))]));
+      c.dispose();if(pin==null||pin.length<4){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('PIN must be at least 4 digits')));return;}
+      await p.setString('rj_local_pin',pin);
+    }
+    await p.setBool('rj_pin_enabled',value);if(mounted)setState(()=>_pinOn=value);
+  }
+  Future<void> _changePin() async {
+    final p=await SharedPreferences.getInstance();final c=TextEditingController();
+    final pin=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Change App PIN'),
+      content:TextField(controller:c,obscureText:true,keyboardType:TextInputType.number,maxLength:8,decoration:const InputDecoration(labelText:'New PIN')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,c.text),child:const Text('Save'))]));
+    c.dispose();if(pin!=null&&pin.length>=4){await p.setString('rj_local_pin',pin);if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('App PIN updated')));}
+  }
+  @override Widget build(BuildContext context)=>Card(color:Colors.white,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Text('App Security',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+    if(_loading)const Center(child:CircularProgressIndicator()) else ...[
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('PIN Protection'),subtitle:Text(_pinOn?'ON':'OFF'),value:_pinOn,onChanged:_togglePin),
+      if(_pinOn)Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:_changePin,icon:const Icon(Icons.lock_reset),label:const Text('Change App PIN'))),
+      const Divider(),const Text('Auto Logout'),
+      DropdownButtonFormField<int>(value:_minutes,decoration:const InputDecoration(labelText:'Logout after',border:OutlineInputBorder()),
+        items:const [DropdownMenuItem(value:0,child:Text('OFF')),DropdownMenuItem(value:5,child:Text('5 minutes')),DropdownMenuItem(value:10,child:Text('10 minutes')),DropdownMenuItem(value:15,child:Text('15 minutes')),DropdownMenuItem(value:30,child:Text('30 minutes')),DropdownMenuItem(value:60,child:Text('60 minutes'))],
+        onChanged:(v)async{if(v==null)return;final p=await SharedPreferences.getInstance();await p.setInt('rj_auto_logout_minutes',v);if(mounted)setState(()=>_minutes=v);}),
+    ],
+  ])));
 }
 
 class MonthCodeSettings extends StatefulWidget {
