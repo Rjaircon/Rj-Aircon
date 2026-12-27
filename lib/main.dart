@@ -419,7 +419,7 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
   }
 
   String _nextSerial() {
-    var maxNumber = 599;
+    var maxNumber = 600;
     for (final r in _records) {
       final n = int.tryParse(r.serial.replaceAll(RegExp(r'[^0-9]'), ''));
       if (n != null && n > maxNumber) maxNumber = n;
@@ -428,8 +428,8 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
   }
 
   String _dateCode(DateTime d) {
-    const letters = 'JFMAMJJASOND';
-    return '${d.day}/${letters[d.month - 1]}';
+    const codes = ['J', 'F', 'M', 'A', 'M', 'JN', 'JL', 'AG', 'S', 'O', 'N', 'D'];
+    return '${d.day}/${codes[d.month - 1]}';
   }
 
   Future<void> _openForm([RepairRecord? record]) async {
@@ -488,7 +488,7 @@ class _PcbRepairPageState extends State<PcbRepairPage> {
             separatorBuilder: (_, __) => const SizedBox(height: 9),
             itemBuilder: (context, i) {
               final r = _records[i];
-              final complete = r.status == 'Complete' || r.status == 'Delivered';
+              final complete = r.status == 'Completed' || r.status == 'Delivered';
               return Card(
                 color: Colors.white, elevation: 1,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
@@ -592,7 +592,7 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
             ? DropdownButtonFormField<String>(
                 value: _status, isExpanded: true,
                 decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
-                items: const ['Pending', 'Completed', 'Delivered'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                items: const ['Pending', 'In Progress', 'Completed', 'Delivered'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
                 onChanged: (v) { if (v != null) setState(() => _status = v); },
               )
             : editing&&c!=null?TextField(controller:c,
@@ -671,11 +671,18 @@ class _PcbRepairFormPageState extends State<PcbRepairFormPage> {
     body:ListView(padding:const EdgeInsets.all(10),children:[
       _section('Board Details',Icons.person,_new?[
         _newField('Serial Number',_serial),_newField('Code Date',_dateCode),_newField('Customer Name',_name),
-        _newField('Mobile Number',_phone,numeric:true),_newField('Company',_company),_newField('Problem',_problem),
+        _newField('Mobile Number',_phone,numeric:true),
+        Padding(padding:const EdgeInsets.all(8),child:DropdownButtonFormField<String>(
+          value: const ['Blue Star','Lloyd','Voltas','Whirlpool','Onida','Hitachi','Daikin','LG','Samsung'].contains(_company.text) ? _company.text : null,
+          decoration:const InputDecoration(labelText:'Company / Brand',isDense:true,border:OutlineInputBorder()),
+          items:const ['Blue Star','Lloyd','Voltas','Whirlpool','Onida','Hitachi','Daikin','LG','Samsung']
+            .map((brand)=>DropdownMenuItem(value:brand,child:Text(brand))).toList(),
+          onChanged:(value)=>setState(()=>_company.text=value??''))),
+        _newField('Problem',_problem),
         _newField('Board Name',_board),_newField('Error Code',_error),_newField('Remarks',_remarks),
         Padding(padding:const EdgeInsets.all(8),child:DropdownButtonFormField<String>(value:_status,
           decoration:const InputDecoration(labelText:'Status',border:OutlineInputBorder()),
-          items:const ['Pending','Completed','Delivered']
+          items:const ['Pending','In Progress','Completed','Delivered']
             .map((s)=>DropdownMenuItem(value:s,child:Text(s))).toList(),onChanged:(v)=>setState(()=>_status=v??'Pending'))),
       ]:[
         _detailLine('Serial Number'),_detailLine('Code Date'),_detailLine('Customer Name'),_detailLine('Mobile Number',numeric:true),
